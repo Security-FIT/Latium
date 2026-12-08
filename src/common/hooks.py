@@ -405,3 +405,164 @@ __all__ = [
     "top_token",
     "validate_mlp_output_modules",
 ]
+
+def states_all_positions_single(hidden: torch.Tensor, sequence_length: int) -> torch.Tensor:
+    """Extract ``[seq, hidden]`` from batch-size 3D or 2D activation."""
+    seq = int(sequence_length)
+    if hidden.dim() == 3 and int(hidden.shape[0]) == 1 and int(hidden.shape[0]) == seq:
+        return hidden[0].detach().clone()
+    if hidden.dim() == 2 and int(hidden.shape[0]) == seq:
+        return hidden.detach().clone()
+    raise RuntimeError(f"Expected single-item activation for seq={seq}, got {tuple(hidden.shape)}")
+
+def state_at_position_batched(
+    hidden: torch.Tensor,
+    position: int,
+    batch_size: int,
+    sequence_length: int,
+) -> torch.Tensor:
+    """Extract ``[batch, hidden]`` at ``position`` from a 3D or flattened 2D (OPT) activation"""
+    pos, bsz, seq = int(position), int(batch_size), int(sequence_length)
+    if hidden.dim() == 3 and int(hidden.shape[0]) == bsz and int(hidden.shape[1]) == seq:
+        return hidden[:, pos, :].detach().clone()
+    if hidden.dim() == 2 and int(hidden.shape[0]) == bsz * seq:
+        rows = torch.arange(bsz, device=hidden.device) * seq + pos
+        return hidden[rows, :].detach().clone()
+    raise RuntimeError(f"Expected batched activation for batch={bsz}, seq={seq}, got {tuple(hidden.shape)}")
+
+def patch_position_batched(
+    hidden: torch.Tensor,
+    position: int,
+    batched_state: torch.Tensor,
+    sequence_length: int,
+) -> torch.Tensor:
+    """Replace token ``position`` in each batch item with its own paired corrupted state."""
+    changed = hidden.clone()
+    state = batched_state.to(device=changed.device, dtype=changed.dtype)
+    pos, seq = int(position, int(sequence_length))
+    if state.dim() != 2:
+        raise RuntimeError(f"Expected batched_state [batch, hidden], got {tuple(state.shape)}")
+    bsz = int(state.shape[0])
+    if changed.dim() == 3 and int(changed.shape[0]) == bsz and int(changed.shape[1]) == seq:
+        changed[:, pos, :] = state
+        return changed
+    if changed.dim() == 2 and int(changed.shape[0]) == bsz * seq:
+        rows = torch.arange(bsz, device=changed.device) * seq + pos
+        changed[rows, :] = state
+        return changed
+    raise RuntimeError(f"Shape mismatch: hidden={tuple(changed.shape)}, state={tuple(state.shape)}, seq={seq}")
+
+def freeze_corrupted_hook(position: int, corrupted_states: torch.Tensor, sequence_length: int):
+    """Forward hook freezing a module's token output at its paired corrupted baseline values."""
+    def hook(_module, _input, output):
+        hidden = hidden_from_output(output)
+        changed = patch_position_batched(hidden, int(position), corrupted_states, int(sequence_length))
+        return replace_hidden(output, changed)
+    return hook
+    
+def validate_trace_modules(
+    handler: Any,
+    modules: dict[str, torch.nn.Module],
+    *,
+    embedding_name: str,
+    block_names: dict[int, str],
+    mlp_names: dict[int, str],
+    attn_names: dict[int, str | None],
+    attn_kinds: dict[int, str],
+) -> list[dict[str, Any]]:
+    """Smoke-test embed, block, MLP, and attention hooks in one clean forward pass."""
+    inputs = prepare_inputs(handler, "The capital of France is")
+    seq_len = int(inputs["input_ids"].shape[1])
+    captured: dict[tuple[str, int], tuple[int, ...]] = {}
+    is_tuple_out: dict[tuple[str, int], bool] = {}
+
+    def make_hook(kind: str, layer: int):
+        def hook(_module, _input, output):
+            key = (kind, int(layer))
+            if key in captured:
+                raise RuntimeError(f"Hook {kind}[{layer}] fired more than once in one forward pass")
+            is_tuple_out[key] = isinstance(output, tuple)
+            captured[key] = tuple(int(v) for v in hidden_from_output(output).shape)
+            return output
+
+        return hook
+
+    hooks: list[tuple[torch.nn.Module, Any]] = [(modules[embedding_name], make_hook("embed", -1))]
+    for layer in range(int(handler.num_of_layers)):
+        hooks.append((modules[block_names[layer]], make_hook("block", layer)))
+        hooks.append((modules[mlp_names[layer]], make_hook("mlp", layer)))
+        if attn_names.get(layer) is not None:
+            hooks.append((modules[attn_names[layer]], make_hook("attn", layer)))
+
+    with torch.inference_mode(), temporary_hooks(hooks):
+        handler.model(**inputs, use_cache=False)
+
+    embed_shape = captured.get(("embed", -1))
+    if embed_shape is None or len(embed_shape) != 3 or embed_shape[1] != seq_len:
+        raise RuntimeError(f"Unsupported embedding output shape for {embedding_name}: {embed_shape}")
+    hidden_dim = int(embed_shape[-1])
+
+    def _shape_mode(kind: str, layer: int, name: str) -> str:
+        shape = captured.get((kind, layer))
+        if shape is None:
+            raise RuntimeError(f"No output captured for {kind} layer {layer}: {name}")
+        if int(shape[-1]) != hidden_dim:
+            raise RuntimeError(f"Hidden dim mismatch for {kind}[{layer}] ({name}): {shape[-1]} != {hidden_dim}")
+        if len(shape) == 3 and shape[0] == 1 and shape[1] == seq_len:
+            return "batch_seq_hidden"
+        if len(shape) == 2 and shape[0] == seq_len:
+            return "flat_batch_seq_hidden"
+        raise RuntimeError(f"Unsupported {kind} output shape for layer {layer} ({name}): {shape}")
+
+    rows: list[dict[str, Any]] = []
+    for layer in range(int(handler.num_of_layers)):
+        attn_name = attn_names.get(layer)
+        rows.append(
+            {
+                "layer": int(layer),
+                "block_module": block_names[layer],
+                "block_shape_mode": _shape_mode("block", layer, block_names[layer]),
+                "block_tuple_output": bool(is_tuple_out[("block", layer)]),
+                "mlp_module": mlp_names[layer],
+                "mlp_shape_mode": _shape_mode("mlp", layer, mlp_names[layer]),
+                "mlp_tuple_output": bool(is_tuple_out[("mlp", layer)]),
+                "attn_module": attn_name,
+                "attn_kind": str(attn_kinds.get(layer, "none")),
+                "attn_shape_mode": _shape_mode("attn", layer, attn_name) if attn_name is not None else "skipped",
+                "attn_tuple_output": bool(is_tuple_out[("attn", layer)]) if attn_name is not None else False,
+            }
+        )
+    return rows
+
+
+__all__ = [
+    "candidate_mlp_output_names",
+    "clean_cache",
+    "corrupt_hook",
+    "embedding_module_name",
+    "embedding_std",
+    "freeze_corrupted_hook",
+    "hidden_from_output",
+    "make_noise_samples",
+    "mlp_state_at_position",
+    "module_dict",
+    "patch_mlp_position",
+    "patch_position_batched",
+    "prepare_inputs",
+    "probabilities",
+    "probability",
+    "repeat_inputs",
+    "replace_hidden",
+    "resolve_attn_output_name",
+    "resolve_block_output_name",
+    "resolve_mlp_output_name",
+    "restore_hook",
+    "state_at_position_batched",
+    "state_at_position_single",
+    "states_all_positions_single",
+    "temporary_hooks",
+    "top_token",
+    "validate_mlp_output_modules",
+    "validate_trace_modules",
+]
+

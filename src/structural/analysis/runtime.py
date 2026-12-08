@@ -35,6 +35,8 @@ class AnalysisContext:
     execution: dict[str, Any]
     captures: dict[str, list[dict[str, Any]]]
     config: dict[str, Any]
+    target_layers: tuple[int, ...] = ()
+    observed_weight_families: tuple[str, ...] = ()
 
 
 class AnalysisUnavailableError(RuntimeError):
@@ -308,6 +310,15 @@ def run_analyses(
         execution_artifact_id = str(execution_record["artifact_id"])
         execution = reader.load(execution_artifact_id)
         target_layer = execution.get("summary", {}).get("target_layer")
+        raw_target_layers = execution.get("summary", {}).get("target_layers")
+        if method_name is None:
+            target_layers: tuple[int, ...] = ()
+        elif isinstance(raw_target_layers, list):
+            target_layers = tuple(int(layer) for layer in raw_target_layers)
+        elif target_layer is not None:
+            target_layers = (int(target_layer),)
+        else:
+            target_layers = ()
         num_layers = int(execution.get("summary", {}).get("num_layers", 0))
         variants = _analysis_variants(execution, execution_record)
         if not isinstance(variants, list) or not variants:
@@ -429,6 +440,8 @@ def run_analyses(
                         execution=execution,
                         captures=capture_payloads,
                         config=analysis_config,
+                        target_layers=target_layers,
+                        observed_weight_families=tuple(sorted(spec.weight_families)),
                     )
                     try:
                         result = spec.load()(context)

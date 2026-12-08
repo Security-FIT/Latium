@@ -38,7 +38,11 @@ def run_structural_command(cfg: DictConfig, name: str) -> int:
 
     json_out = path_or_none(output.get("json_out"))
     if name == "structural-validate-cov":
-        payload = summarize_covariance(normalize_models_arg(_string_list(run.get("models"))))
+        edit_methods = _string_list(run.get("edit_methods")) or None
+        payload = summarize_covariance(
+            normalize_models_arg(_string_list(run.get("models"))),
+            edit_methods=edit_methods,
+        )
         write_or_print(payload, json_out)
         fail_missing = strict_bool(
             validate_cov.get("fail_missing", False),

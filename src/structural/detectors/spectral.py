@@ -275,4 +275,5 @@ def analyze_spectral(context: Any) -> dict[str, Any]:
         context,
         "spectral",
         lambda data, _: replay_spectral(data, context.config),
+        weight_families=("proj", "fc"),
     )

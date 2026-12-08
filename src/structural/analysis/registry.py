@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Sequence
 
+from src.structural.capture.registry import required_weight_families
 from src.structural.config import AnalysisVariantConfig
 from src.registry import NamedRegistry, RegistryEntry, load_object, resolve_preset_selection
 from src.registry import supports_model as _supports_model
@@ -24,6 +25,7 @@ class AnalysisSpec(RegistryEntry):
     variant_fields: tuple[tuple[str, str], ...] = ()
     model_families: tuple[str, ...] = ("all",)
     required_matrix_features: tuple[str, ...] = ()
+    weight_families: tuple[str, ...] = ("proj",)
 
     def load(self) -> Callable[..., dict[str, Any]]:
         return load_object(self.runner)
@@ -63,6 +65,13 @@ def _validated_registry(entries: list[AnalysisSpec]) -> NamedRegistry[AnalysisSp
                 raise ValueError(
                     f"Analysis {spec.identifier!r} maps variant field {source!r} to unknown config field {target!r}"
                 )
+        captured_families = required_weight_families(spec.required_captures)
+        unknown_families = sorted(set(spec.weight_families) - captured_families)
+        if unknown_families:
+            raise ValueError(
+                f"Analysis {spec.identifier!r} observes weight families {unknown_families} "
+                f"not supplied by required_captures={spec.required_captures}"
+            )
     return NamedRegistry(entries)
 
 
@@ -76,6 +85,7 @@ ANALYSES = _validated_registry(
             ("spectral",),
             SPECTRAL_CONFIG_FIELDS,
             SPECTRAL_VARIANT_FIELDS,
+            weight_families=("proj", "fc"),
         ),
         AnalysisSpec(
             "blind",
@@ -119,6 +129,7 @@ ANALYSES = _validated_registry(
                 "norm_cv",
                 "effective_rank",
             ),
+            weight_families=("proj", "fc"),
         ),
         AnalysisSpec(
             "gpt-norm-cv",
@@ -168,6 +179,7 @@ ANALYSES = _validated_registry(
                 "effective_rank",
                 "frob_norm",
             ),
+            weight_families=("proj", "fc"),
         ),
         AnalysisSpec(
             "bottom-rank-svd",
@@ -228,6 +240,7 @@ ANALYSES = _validated_registry(
                 "norm_cv",
                 "effective_rank",
             ),
+            weight_families=("proj", "attention"),
         ),
         AnalysisSpec(
             "matrix-anomaly",

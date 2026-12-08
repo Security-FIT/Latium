@@ -7,17 +7,52 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import torch
 
-from src.editing.base import EditOutcome
+from src.common.paths import resolve_project_path
+from src.editing.base import EditOutcome, PrerequisiteReport
 from src.evaluation.rome import compute_rome_metrics
+
+
+def find_second_moment_files(model_cfg: Any) -> tuple[list[Path], Path]:
+    raw_dir = Path(getattr(model_cfg, "second_moment_dir", "./second_moment_stats"))
+    sm_dir = resolve_project_path(raw_dir)
+
+    explicit = str(getattr(model_cfg, "second_moment_path", "") or "").strip()
+    if explicit:
+        path = resolve_project_path(explicit)
+        return ([path] if path.exists() else []), sm_dir
+
+    model_id = str(getattr(model_cfg, "name", "")).replace("/", "_")
+    layer = int(getattr(model_cfg, "layer", -1))
+    pt_files = sorted(sm_dir.glob(f"{model_id}_{layer}_*_*.pt"))
+    npz_files = sorted(sm_dir.glob(f"{model_id}_{layer}_*_*.npz"))
+    return (pt_files + npz_files), sm_dir
 
 
 class RomeEditMethod:
     identifier = "rome"
     description = "Apply the repository's existing ROME implementation."
+
+    def validate_prerequisites(self, model_cfg: Any) -> PrerequisiteReport:
+        files, sm_dir = find_second_moment_files(model_cfg)
+        model_name = str(getattr(model_cfg, "name", ""))
+        layer = int(getattr(model_cfg, "layer", -1))
+        detail = (
+            ""
+            if files
+            else f"Missing second moment stats for model={model_name} layer={layer} in {sm_dir}"
+        )
+        return PrerequisiteReport(
+            ok=bool(files),
+            method=self.identifier,
+            model=model_name,
+            detail=detail,
+            files=tuple(str(path) for path in files),
+        )
 
     def apply(self, handler: Any, case: dict[str, Any]) -> EditOutcome:
         from src.rome.common import (
@@ -80,4 +115,4 @@ class RomeEditMethod:
         )
 
 
-__all__ = ["RomeEditMethod"]
+__all__ = ["RomeEditMethod", "find_second_moment_files"]

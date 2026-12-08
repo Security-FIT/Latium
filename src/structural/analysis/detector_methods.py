@@ -12,13 +12,16 @@ from typing import Any
 import numpy as np
 
 from src.structural.analysis.common import (
+    case_target_layers,
     execution_cases,
     matrix_families,
+    observed_families_for,
     require_matrix_features,
     required_capture_cases,
     result_case,
     run_case_analysis,
     summary,
+    unobservable_edit_reason,
 )
 from src.structural.capture.matrix_features import (
     BLIND_FEATURES,
@@ -47,7 +50,7 @@ def analyze_blind(context: AnalysisContext) -> dict[str, Any]:
         result["detection_score"] = result["layer_anomaly_score"]
         return result
 
-    return run_case_analysis(context, "matrix-features", analyze)
+    return run_case_analysis(context, "matrix-features", analyze, weight_families=("proj",))
 
 
 def analyze_ccs_composite(context: AnalysisContext) -> dict[str, Any]:
@@ -66,6 +69,11 @@ def analyze_ccs_composite(context: AnalysisContext) -> dict[str, Any]:
         "local_windows": list(_required(context.config, "local_windows")),
         "boundary": int(_required(context.config, "boundary")),
     }
+    families = observed_families_for(
+        context,
+        ("matrix-features", "spectral"),
+        weight_families=("proj", "fc"),
+    )
     for case_id, execution_case in execution.items():
         required, reason = required_capture_cases(
             context,
@@ -80,6 +88,22 @@ def analyze_ccs_composite(context: AnalysisContext) -> dict[str, Any]:
                     "status": "unavailable",
                     "data": {},
                     "error": reason,
+                }
+            )
+            continue
+        unobservable = unobservable_edit_reason(
+            context,
+            execution_case,
+            ("matrix-features", "spectral"),
+            weight_families=("proj", "fc"),
+        )
+        if unobservable is not None:
+            cases.append(
+                {
+                    "case_id": case_id,
+                    "status": "unavailable",
+                    "data": {},
+                    "error": unobservable,
                 }
             )
             continue
@@ -125,6 +149,12 @@ def analyze_ccs_composite(context: AnalysisContext) -> dict[str, Any]:
             signal_ab_boundary_width=int(_required(context.config, "signal_ab_boundary_width")),
             signal_ab_cluster_span=int(_required(context.config, "signal_ab_cluster_span")),
         )
+        case_target, case_targets, all_layers = case_target_layers(
+            execution_case,
+            context.target_layer,
+            context.target_layers,
+            families=families,
+        )
         cases.append(
             result_case(
                 case_id,
@@ -133,7 +163,9 @@ def analyze_ccs_composite(context: AnalysisContext) -> dict[str, Any]:
                     "method": method,
                     "signals": info,
                 },
-                context.target_layer,
+                case_target,
+                target_layers=case_targets,
+                all_layers=all_layers,
             )
         )
     return {"cases": cases, "summary": summary(cases)}
@@ -158,7 +190,7 @@ def analyze_gpt_norm_cv(context: AnalysisContext) -> dict[str, Any]:
             "signals": info,
         }
 
-    return run_case_analysis(context, "matrix-features", analyze)
+    return run_case_analysis(context, "matrix-features", analyze, weight_families=("proj",))
 
 
 def _rank1_score(
@@ -208,6 +240,7 @@ def analyze_rank1(context: AnalysisContext) -> dict[str, Any]:
             trim_last,
             local_windows,
         ),
+        weight_families=("proj",),
     )
 
 
@@ -231,7 +264,7 @@ def analyze_edit_presence(context: AnalysisContext) -> dict[str, Any]:
             local_windows=local_windows,
         )
 
-    return run_case_analysis(context, "matrix-features", analyze)
+    return run_case_analysis(context, "matrix-features", analyze, weight_families=("proj", "fc"))
 
 
 def analyze_gram_localization(context: AnalysisContext) -> dict[str, Any]:
@@ -250,7 +283,7 @@ def analyze_gram_localization(context: AnalysisContext) -> dict[str, Any]:
         result["method"] = "diagonal-relative"
         return result
 
-    return run_case_analysis(context, "gram-localization", analyze)
+    return run_case_analysis(context, "gram-localization", analyze, weight_families=("proj",))
 
 
 def analyze_bottom_rank(context: AnalysisContext) -> dict[str, Any]:
@@ -270,4 +303,4 @@ def analyze_bottom_rank(context: AnalysisContext) -> dict[str, Any]:
             **data,
         }
 
-    return run_case_analysis(context, "bottom-rank-tokens", analyze)
+    return run_case_analysis(context, "bottom-rank-tokens", analyze, weight_families=("proj",))

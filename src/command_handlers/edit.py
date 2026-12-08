@@ -31,8 +31,7 @@ def _space_prefixed(value: Any) -> str:
 
 
 def run_edit(cfg: DictConfig) -> int:
-    import torch
-
+    from src.editing.base import restore_edit
     from src.editing.registry import get_edit_method
     from src.handlers.rome import ModelHandler
 
@@ -95,10 +94,7 @@ def run_edit(cfg: DictConfig) -> int:
             )
             print(handler.tokenizer.batch_decode(outputs))
     finally:
-        handler.remove_hooks()
-        if outcome is not None:
-            for module_name, old_weight in outcome.restorations.items():
-                handler._get_module(module_name).weight = torch.nn.Parameter(old_weight)
+        restore_edit(handler, outcome)
     return 0
 
 

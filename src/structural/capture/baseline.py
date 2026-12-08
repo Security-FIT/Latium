@@ -119,6 +119,7 @@ def baseline_artifacts(
                 changed_weights={},
                 options=options,
                 gram_cache=gram_cache,
+                baseline=True,
             )
             cases = [capture_case(capture_name, context, case_id="baseline")]
         records[capture_name] = write_capture(

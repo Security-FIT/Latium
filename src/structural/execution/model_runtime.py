@@ -19,6 +19,8 @@ import torch
 
 from src.common.config import get_config_value as _get, plain
 from src.common.linalg import clear_linalg_caches
+from src.editing.base import check_method_prerequisites
+from src.editing.registry import get_edit_method
 from src.graphs.registry import resolve_renderers
 from src.handlers.rome import ModelHandler
 from src.results import ArtifactWriter, RunLayout
@@ -27,7 +29,6 @@ from src.structural.capture.baseline import baseline_artifacts
 from src.structural.capture.registry import required_weight_families, resolve_capture_plan
 from src.structural.execution.case_selection import load_test_cases
 from src.structural.config import ModelRunPlan, StructuralBenchmarkConfig
-from src.structural.execution.covariance import find_second_moment_files
 from src.structural.capture.artifacts import capture_options
 from src.structural.execution.edit_execution import run_edit_method
 from src.structural.detectors.rome_layer_localizer import GramProfileCache
@@ -145,9 +146,10 @@ def _run_methods_for_plan(
     proj_template: str,
     fc_template: Optional[str],
     gram_cache: Optional[GramProfileCache] = None,
+    edit_methods: Optional[tuple[str, ...]] = None,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
-    for edit_method in config.edit_methods:
+    for edit_method in (config.edit_methods if edit_methods is None else edit_methods):
         results.append(
             run_edit_method(
                 writer=writer,
@@ -237,16 +239,32 @@ def run_capture(config: StructuralBenchmarkConfig) -> dict[str, Any]:
 
     for model_key, model_plans in plans_by_model.items():
         model_cfg = load_model_config(model_key)
-        second_moments, second_moment_dir = find_second_moment_files(model_cfg)
-        if "rome" in config.edit_methods and not second_moments:
-            message = (
-                f"Missing second moment stats for model={model_cfg.name} layer={model_cfg.layer} in {second_moment_dir}"
-            )
+        runnable_methods: list[str] = []
+        skipped_methods: list[dict[str, str]] = []
+        for method_name in config.edit_methods:
+            report = check_method_prerequisites(get_edit_method(method_name), method_name, model_cfg)
+            if report.ok:
+                runnable_methods.append(method_name)
+            else:
+                skipped_methods.append(
+                    {
+                        "method": method_name,
+                        "status": "skipped",
+                        "error": report.detail or f"Missing prerequisites for {method_name}",
+                    }
+                )
+        if skipped_methods:
             if config.fail_on_missing_second_moment:
-                raise FileNotFoundError(message)
-            LOGGER.warning("%s", message)
-            results["models"][model_key] = {"status": "skipped", "error": message}
-            continue
+                raise FileNotFoundError(skipped_methods[0]["error"])
+            for skipped in skipped_methods:
+                LOGGER.warning("%s", skipped["error"])
+            if not runnable_methods:
+                results["models"][model_key] = {
+                    "status": "skipped",
+                    "error": skipped_methods[0]["error"],
+                    "skipped_methods": skipped_methods,
+                }
+                continue
 
         cfg = build_cfg(
             model_key,
@@ -337,6 +355,7 @@ def run_capture(config: StructuralBenchmarkConfig) -> dict[str, Any]:
                     proj_template=proj_template,
                     fc_template=fc_template,
                     gram_cache=gram_cache,
+                    edit_methods=tuple(runnable_methods),
                 )
                 model_results.append(
                     {
@@ -350,10 +369,13 @@ def run_capture(config: StructuralBenchmarkConfig) -> dict[str, Any]:
             del gram_cache
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
-        results["models"][model_key] = {
+        model_entry: dict[str, Any] = {
             "status": "complete",
             "plans": model_results,
         }
+        if skipped_methods:
+            model_entry["skipped_methods"] = skipped_methods
+        results["models"][model_key] = model_entry
 
     return results
 

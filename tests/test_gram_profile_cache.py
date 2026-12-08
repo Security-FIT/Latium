@@ -127,8 +127,13 @@ def test_model_runner_real_rome_insertion_restoration_and_saved_profiles(tmp_pat
         def remove_hooks(self):
             pass
 
+    cov_path = tmp_path / "cov.pt"
+    cov_path.write_bytes(b"")
+
     def config(model, **kwargs):
-        return OmegaConf.create({"model": {"name": model, "layer": 10, "k_N": 1, "v_N": 1}})
+        return OmegaConf.create(
+            {"model": {"name": model, "layer": 10, "k_N": 1, "v_N": 1, "second_moment_path": str(cov_path)}}
+        )
 
     def gather(handler, *, fact_tuple, N):
         assert all(torch.equal(module.weight, handler.baseline[i]) for i, module in enumerate(handler.model.layers))
@@ -145,7 +150,6 @@ def test_model_runner_real_rome_insertion_restoration_and_saved_profiles(tmp_pat
     monkeypatch.setattr(runtime, "ModelHandler", Handler)
     monkeypatch.setattr(runtime, "load_model_config", lambda model: config(model).model)
     monkeypatch.setattr(runtime, "build_cfg", config)
-    monkeypatch.setattr(runtime, "find_second_moment_files", lambda cfg: ([tmp_path / "cov.pt"], tmp_path))
     monkeypatch.setattr(runtime, "load_test_cases", lambda *args, **kwargs: (cases, {}))
     monkeypatch.setattr(common, "gather_k", gather)
     monkeypatch.setattr(common, "optimize_v", lambda handler, **kwargs: (

@@ -18,7 +18,7 @@ from typing import Any, Callable, Mapping, Optional
 import torch
 
 from src.common.io import to_serializable
-from src.editing.base import EditOutcome
+from src.editing.base import EditOutcome, modified_weight_layers, restore_edit
 from src.results import ArtifactWriter, RunLayout, config_hash
 from src.results.ids import capture_id, execution_id
 from src.structural.capture.artifacts import (
@@ -117,11 +117,7 @@ def modified_weights(
 
 
 def restore(handler: Any, outcome: Optional[EditOutcome]) -> None:
-    handler.remove_hooks()
-    if outcome is None:
-        return
-    for module_name, old_weight in outcome.restorations.items():
-        handler._get_module(module_name).weight = torch.nn.Parameter(old_weight)
+    restore_edit(handler, outcome)
 
 
 def run_edit_method(
@@ -255,6 +251,7 @@ def run_edit_method(
                 changed_weights=dict(outcome.modified_weights),
                 options=options,
                 gram_cache=gram_cache,
+                baseline=False,
             )
             case_captures = {
                 name: capture_one(name, capture_context, case_id=case_id)
@@ -316,6 +313,29 @@ def run_edit_method(
             if progress_callback is not None:
                 progress_callback(model, index, len(test_cases))
 
+    run_layers: set[int] = set()
+    any_modified_all = False
+    saw_complete_case = False
+    for case in execution_cases:
+        if case.get("status") != "complete":
+            continue
+        saw_complete_case = True
+        layers, modified_all = modified_weight_layers(case.get("edit", {}).get("modified_weights"))
+        run_layers.update(layers)
+        any_modified_all = any_modified_all or modified_all
+    if any_modified_all:
+        target_layers: tuple[int, ...] = ()
+        summary_target_layer: Optional[int] = None
+    elif run_layers:
+        target_layers = tuple(sorted(run_layers))
+        summary_target_layer = target_layers[0] if len(target_layers) == 1 else None
+    elif not saw_complete_case and hasattr(handler, "_layer") and handler._layer is not None:
+        target_layers = (int(handler._layer),)
+        summary_target_layer = int(handler._layer)
+    else:
+        target_layers = ()
+        summary_target_layer = None
+
     replace_recomputed = bool(config.force or execution_current)
     execution_record = write_execution(
         writer,
@@ -326,7 +346,8 @@ def run_edit_method(
         edit_method=edit_method_name,
         config=resolved_execution_config,
         cases=execution_cases,
-        target_layer=int(handler._layer),
+        target_layer=summary_target_layer,
+        target_layers=target_layers,
         num_layers=int(handler.num_of_layers),
         force=replace_recomputed,
         metadata={"analysis_variants": analysis_variant_metadata(config)},

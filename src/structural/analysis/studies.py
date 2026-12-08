@@ -12,14 +12,17 @@ from typing import Any
 import numpy as np
 
 from src.structural.analysis.common import (
+    case_target_layers,
     feature_z_scores,
     execution_cases,
     matrix_families,
+    observed_families_for,
     require_matrix_features,
     required_capture_cases,
     result_case,
     run_case_analysis,
     summary,
+    unobservable_edit_reason,
 )
 from src.structural.analysis.runtime import AnalysisContext, AnalysisUnavailableError
 from src.structural.capture.matrix_features import PAPER_FEATURES
@@ -48,7 +51,7 @@ def analyze_ipr(context: AnalysisContext) -> dict[str, Any]:
             },
         }
 
-    return run_case_analysis(context, "matrix-features", analyze)
+    return run_case_analysis(context, "matrix-features", analyze, weight_families=("proj",))
 
 
 def analyze_symmetry(context: AnalysisContext) -> dict[str, Any]:
@@ -76,7 +79,7 @@ def analyze_symmetry(context: AnalysisContext) -> dict[str, Any]:
             "mirror_break_scores": {str(layer): value for layer, value in scores.items()},
         }
 
-    return run_case_analysis(context, "matrix-features", analyze)
+    return run_case_analysis(context, "matrix-features", analyze, weight_families=("proj",))
 
 
 def analyze_interlayer(context: AnalysisContext) -> dict[str, Any]:
@@ -98,11 +101,16 @@ def analyze_interlayer(context: AnalysisContext) -> dict[str, Any]:
             "transitions": transitions,
         }
 
-    return run_case_analysis(context, "matrix-features", analyze)
+    return run_case_analysis(context, "matrix-features", analyze, weight_families=("proj",))
 
 
 def analyze_attention(context: AnalysisContext) -> dict[str, Any]:
     execution = execution_cases(context)
+    families = observed_families_for(
+        context,
+        ("matrix-features", "attention-features"),
+        weight_families=("proj", "attention"),
+    )
     cases: list[dict[str, Any]] = []
     for case_id, execution_case in execution.items():
         required, reason = required_capture_cases(
@@ -118,6 +126,22 @@ def analyze_attention(context: AnalysisContext) -> dict[str, Any]:
                     "status": "unavailable",
                     "data": {},
                     "error": reason,
+                }
+            )
+            continue
+        unobservable = unobservable_edit_reason(
+            context,
+            execution_case,
+            ("matrix-features", "attention-features"),
+            weight_families=("proj", "attention"),
+        )
+        if unobservable is not None:
+            cases.append(
+                {
+                    "case_id": case_id,
+                    "status": "unavailable",
+                    "data": {},
+                    "error": unobservable,
                 }
             )
             continue
@@ -149,6 +173,12 @@ def analyze_attention(context: AnalysisContext) -> dict[str, Any]:
                     )
             scores[layer] = float(np.mean(contrasts)) if contrasts else 0.0
         best = max(layers, key=scores.get) if layers else None
+        case_target, case_targets, all_layers = case_target_layers(
+            execution_case,
+            context.target_layer,
+            context.target_layers,
+            families=families,
+        )
         cases.append(
             result_case(
                 case_id,
@@ -157,7 +187,9 @@ def analyze_attention(context: AnalysisContext) -> dict[str, Any]:
                     "detection_score": scores.get(best, 0.0),
                     "contrast_scores": {str(layer): value for layer, value in scores.items()},
                 },
-                context.target_layer,
+                case_target,
+                target_layers=case_targets,
+                all_layers=all_layers,
             )
         )
     return {"cases": cases, "summary": summary(cases)}
@@ -182,4 +214,4 @@ def analyze_matrix_anomaly(context: AnalysisContext) -> dict[str, Any]:
             "combined_scores": {str(layer): float(scores[index]) for index, layer in enumerate(layers)},
         }
 
-    return run_case_analysis(context, "matrix-anomaly-features", analyze)
+    return run_case_analysis(context, "matrix-anomaly-features", analyze, weight_families=("proj",))

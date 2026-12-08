@@ -10,7 +10,7 @@ Execution and capture artifact helpers for structural runs.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 from src.common.io import to_serializable
 from src.results import ArtifactWriter, RunLayout, build_artifact, config_hash
@@ -139,12 +139,18 @@ def write_execution(
     target_layer: Optional[int],
     num_layers: int,
     force: bool,
+    target_layers: Optional[Sequence[int]] = None,
     metadata: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     artifact_id = execution_id(model, plan.plan_id, edit_method)
     complete = sum(case.get("status") == "complete" for case in cases)
     successful_edits = sum(
         bool(case.get("edit", {}).get("success")) for case in cases if case.get("status") == "complete"
+    )
+    resolved_target_layers = (
+        sorted({int(layer) for layer in target_layers})
+        if target_layers is not None
+        else ([int(target_layer)] if target_layer is not None else [])
     )
     payload = build_artifact(
         artifact_id=artifact_id,
@@ -162,6 +168,7 @@ def write_execution(
         cases=cases,
         summary={
             "target_layer": None if target_layer is None else int(target_layer),
+            "target_layers": resolved_target_layers,
             "num_layers": int(num_layers),
             "cases_total": len(cases),
             "cases_complete": complete,
@@ -274,6 +281,22 @@ def capture_case(
             "data": {},
             "error": "capture requires an edit probe vector",
         }
+    if not context.is_baseline and spec.weight_families:
+        has_any_changed_weight = any(
+            layers is None or len(layers) > 0 for layers in context.changed_weights.values()
+        )
+        has_matching_family = any(
+            family in context.changed_weights
+            and (context.changed_weights[family] is None or len(context.changed_weights[family]) > 0)
+            for family in spec.weight_families
+        )
+        if not has_any_changed_weight or (not spec.requires_baseline and not has_matching_family):
+            return {
+                "case_id": case_id,
+                "status": "unavailable",
+                "data": {},
+                "error": "edit did not modify weight families observable by this capture",
+            }
     try:
         data = spec.load()(context)
         return {

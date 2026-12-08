@@ -43,10 +43,11 @@ class CaptureContext:
     changed_weights: dict[str, tuple[int, ...] | None]
     options: dict[str, Any]
     gram_cache: Optional[GramProfileCache] = None
+    baseline: Optional[bool] = None
 
     @property
     def is_baseline(self) -> bool:
-        return not self.changed_weights
+        return (not self.changed_weights) if self.baseline is None else bool(self.baseline)
 
     def changed_layers(self, family: str, available: list[int]) -> list[int]:
         if self.is_baseline:

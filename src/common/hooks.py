@@ -380,40 +380,16 @@ def resolve_attn_output_name(
     raise KeyError(f"Could not resolve attention/mixer module for layer {int(layer)}; tried {tried}")
 
 
-__all__ = [
-    "candidate_mlp_output_names",
-    "clean_cache",
-    "corrupt_hook",
-    "embedding_module_name",
-    "embedding_std",
-    "hidden_from_output",
-    "make_noise_samples",
-    "mlp_state_at_position",
-    "module_dict",
-    "patch_mlp_position",
-    "prepare_inputs",
-    "probabilities",
-    "probability",
-    "repeat_inputs",
-    "replace_hidden",
-    "resolve_attn_output_name",
-    "resolve_block_output_name",
-    "resolve_mlp_output_name",
-    "restore_hook",
-    "state_at_position_single",
-    "temporary_hooks",
-    "top_token",
-    "validate_mlp_output_modules",
-]
-
 def states_all_positions_single(hidden: torch.Tensor, sequence_length: int) -> torch.Tensor:
-    """Extract ``[seq, hidden]`` from batch-size 3D or 2D activation."""
+    """Extract ``[seq, hidden]`` from batch-size-1 3D or 2D activation."""
     seq = int(sequence_length)
-    if hidden.dim() == 3 and int(hidden.shape[0]) == 1 and int(hidden.shape[0]) == seq:
+    # Standard 3D layout [1, seq, hidden] or flattened 2D layout [seq, hidden] (OPT)
+    if hidden.dim() == 3 and int(hidden.shape[0]) == 1 and int(hidden.shape[1]) == seq:
         return hidden[0].detach().clone()
     if hidden.dim() == 2 and int(hidden.shape[0]) == seq:
         return hidden.detach().clone()
     raise RuntimeError(f"Expected single-item activation for seq={seq}, got {tuple(hidden.shape)}")
+
 
 def state_at_position_batched(
     hidden: torch.Tensor,
@@ -421,14 +397,16 @@ def state_at_position_batched(
     batch_size: int,
     sequence_length: int,
 ) -> torch.Tensor:
-    """Extract ``[batch, hidden]`` at ``position`` from a 3D or flattened 2D (OPT) activation"""
+    """Extract ``[batch, hidden]`` at ``position`` from a 3D or flattened 2D (OPT) activation."""
     pos, bsz, seq = int(position), int(batch_size), int(sequence_length)
     if hidden.dim() == 3 and int(hidden.shape[0]) == bsz and int(hidden.shape[1]) == seq:
         return hidden[:, pos, :].detach().clone()
+    # Flattened 2D layout packs all batch items sequentially as [batch * seq, hidden]
     if hidden.dim() == 2 and int(hidden.shape[0]) == bsz * seq:
         rows = torch.arange(bsz, device=hidden.device) * seq + pos
         return hidden[rows, :].detach().clone()
     raise RuntimeError(f"Expected batched activation for batch={bsz}, seq={seq}, got {tuple(hidden.shape)}")
+
 
 def patch_position_batched(
     hidden: torch.Tensor,
@@ -439,10 +417,11 @@ def patch_position_batched(
     """Replace token ``position`` in each batch item with its own paired corrupted state."""
     changed = hidden.clone()
     state = batched_state.to(device=changed.device, dtype=changed.dtype)
-    pos, seq = int(position, int(sequence_length))
+    pos, seq = int(position), int(sequence_length)
     if state.dim() != 2:
         raise RuntimeError(f"Expected batched_state [batch, hidden], got {tuple(state.shape)}")
     bsz = int(state.shape[0])
+    # Patch each sample independently so noise draw k keeps its own corrupted state
     if changed.dim() == 3 and int(changed.shape[0]) == bsz and int(changed.shape[1]) == seq:
         changed[:, pos, :] = state
         return changed
@@ -452,14 +431,19 @@ def patch_position_batched(
         return changed
     raise RuntimeError(f"Shape mismatch: hidden={tuple(changed.shape)}, state={tuple(state.shape)}, seq={seq}")
 
+
 def freeze_corrupted_hook(position: int, corrupted_states: torch.Tensor, sequence_length: int):
     """Forward hook freezing a module's token output at its paired corrupted baseline values."""
+
     def hook(_module, _input, output):
+        # Replace only the target token position with its paired corrupted activation
         hidden = hidden_from_output(output)
         changed = patch_position_batched(hidden, int(position), corrupted_states, int(sequence_length))
         return replace_hidden(output, changed)
+
     return hook
-    
+
+
 def validate_trace_modules(
     handler: Any,
     modules: dict[str, torch.nn.Module],
@@ -476,6 +460,7 @@ def validate_trace_modules(
     captured: dict[tuple[str, int], tuple[int, ...]] = {}
     is_tuple_out: dict[tuple[str, int], bool] = {}
 
+    # Record output shape and tuple structure for every hooked module
     def make_hook(kind: str, layer: int):
         def hook(_module, _input, output):
             key = (kind, int(layer))
@@ -487,6 +472,7 @@ def validate_trace_modules(
 
         return hook
 
+    # Attach hooks across embedding and all transformer layers, then run one dry pass
     hooks: list[tuple[torch.nn.Module, Any]] = [(modules[embedding_name], make_hook("embed", -1))]
     for layer in range(int(handler.num_of_layers)):
         hooks.append((modules[block_names[layer]], make_hook("block", layer)))
@@ -497,11 +483,13 @@ def validate_trace_modules(
     with torch.inference_mode(), temporary_hooks(hooks):
         handler.model(**inputs, use_cache=False)
 
+    # Verify embedding shape and extract reference hidden_dim
     embed_shape = captured.get(("embed", -1))
     if embed_shape is None or len(embed_shape) != 3 or embed_shape[1] != seq_len:
         raise RuntimeError(f"Unsupported embedding output shape for {embedding_name}: {embed_shape}")
     hidden_dim = int(embed_shape[-1])
 
+    # Check each module matches either 3D [1, seq, hidden] or flattened 2D [seq, hidden]
     def _shape_mode(kind: str, layer: int, name: str) -> str:
         shape = captured.get((kind, layer))
         if shape is None:
@@ -514,6 +502,7 @@ def validate_trace_modules(
             return "flat_batch_seq_hidden"
         raise RuntimeError(f"Unsupported {kind} output shape for layer {layer} ({name}): {shape}")
 
+    # Build a diagnostic summary row per layer
     rows: list[dict[str, Any]] = []
     for layer in range(int(handler.num_of_layers)):
         attn_name = attn_names.get(layer)

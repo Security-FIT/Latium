@@ -38,7 +38,7 @@ class MemitTraceSettings:
     bootstrap_samples: int
     confidence_level: float
     gap_threshold_fraction: float
-    mix_range_layers: int
+    min_range_layers: int
     max_range_layers: int
     require_mlp_dominance: bool
     write_memit_profile: bool
@@ -48,6 +48,7 @@ class MemitTraceSettings:
     def from_config(cls, cfg: DictConfig, *, num_layers: int) -> MemitTraceSettings:
         sec = config_section(cfg, "memit_causal_trace")
 
+        # Require every mandatory Hydra field to be explicitly configured
         def req(key: str) -> Any:
             val = getattr(sec, key, None)
             if val is None:
@@ -57,7 +58,7 @@ class MemitTraceSettings:
         raw_fact_file = getattr(sec, "fact_file", None)
         raw_fixed_std = getattr(sec, "noise_fixed_std", None)
 
-        # INSANE BOILERPLATE
+        # Normalize Hydra values into strongly typed fields
         settings = cls(
             output_dir=Path(str(req("output_dir"))),
             fact_file=None if raw_fact_file in (None, "") else Path(str(raw_fact_file)),
@@ -102,6 +103,7 @@ class MemitTraceSettings:
         return settings
 
     def validate(self, *, num_layers: int) -> None:
+        # Validate noise mode and positive noise scale parameters
         if self.noise_mode not in {"subject_activations", "embedding_weight", "fixed_std"}:
             raise ValueError(
                 f"Invalid noise_mode {self.noise_mode!r}; expected subject_activations, embedding_weight, or fixed_std"
@@ -111,12 +113,16 @@ class MemitTraceSettings:
                 raise ValueError("noise_fixed_std must be finite and positive when noise_mode='fixed_std'")
         elif not math.isfinite(self.noise_multiplier) or self.noise_multiplier <= 0:
             raise ValueError("noise_multiplier must be finite and positive")
+
+        # Validate tracing policy and optional 2D window geometry
         if self.attn_sever_policy not in {"all_mixers", "attention_only"}:
             raise ValueError("attn_sever_policy must be 'all_mixers' or 'attention_only'")
         if self.window_alignment not in {"paper_right", "code_left"}:
             raise ValueError("window_alignment must be 'paper_right' or 'code_left'")
         if not 1 <= self.window_size <= int(num_layers):
             raise ValueError(f"window_size must be in [1, {num_layers}]")
+
+        # Validate positive sample counts and effect filter
         if (
             self.num_valid_facts <= 0
             or self.max_dataset_examples_to_scan <= 0
@@ -127,6 +133,8 @@ class MemitTraceSettings:
             raise ValueError("Fact, scan, noise sample, batch, and subject counts must be positive")
         if self.min_total_effect < 0:
             raise ValueError("min_total_effect must be non-negative")
+
+        # Validate discovery/confirmation split, bootstrap settings, and critical range bounds
         if not 0 < self.discovery_fraction < 1:
             raise ValueError("discovery_fraction must be in (0, 1)")
         if self.minimum_confirmation_facts < 2:

@@ -32,6 +32,7 @@ def collect_subject_embedding_std(
 
     Stop immediately after the embedding hook so no transformer layers execute, and strips leading BOS tokens."""
 
+    # Deduplicate non-empty subjects and resolve the model's embedding module
     unique_subjects = list(dict.fromkeys(str(s).strip() for s in subjects if str(s).strip()))
     if not unique_subjects:
         raise ValueError("collect_subject_embedding_std requires at least one non-empty subject")
@@ -43,15 +44,17 @@ def collect_subject_embedding_std(
     bos_id = getattr(handler.tokenizer, "bos_token_id", None)
     captured: list[torch.Tensor] = []
 
+    # Abort the forward pass right after embeddings so no transformer blocks run
     def capture_hook(_module, _input, output):
         captured.append(hidden_from_output(output).detach())
         raise _EmbeddingStop
 
+    # Accumulate float64 running sums for a single-pass unbiased standard deviation
     sum_x = 0.0
     sum_x2 = 0.0
     count = 0
 
-    with torch.inference_mode(), temporary_hooks([embed_module, capture_hook]):
+    with torch.inference_mode(), temporary_hooks([(embed_module, capture_hook)]):
         for subject in unique_subjects:
             inputs = prepare_inputs(handler, subject)
             captured.clear()
@@ -63,22 +66,24 @@ def collect_subject_embedding_std(
                 raise RuntimeError(f"Embedding hook did not fire for subject {subject!r}")
             emb = captured[0]  # [1, seq, hidden]
             input_ids = inputs["input_ids"][0]
-            has_box = bos_id is not None and int(input_ids.numel()) > 1 and int(input_ids[0].item()) == int(bos_id)
-            vals = emb[0, 1 if has_box else 0 :, :].to(dtype=torch.float64)
+            # Drop leading BOS token so it does not skew the subject activation scale
+            has_bos = bos_id is not None and int(input_ids.numel()) > 1 and int(input_ids[0].item()) == int(bos_id)
+            vals = emb[0, 1 if has_bos else 0 :, :].to(dtype=torch.float64)
             if vals.numel() == 0:
                 continue
             sum_x += float(vals.sum().item())
             sum_x2 += float(vals.square().sum().item())
             count += int(vals.numel())
 
-        if count < 2:
-            raise RuntimeError("Insufficient subject embedding elements to compute standard deviation")
-        mean = sum_x / count
-        variance = max(0.0, (sum_x2 - count * mean * mean) / (count - 1))
-        std = math.sqrt(variance)
-        if not math.isfinite(std) or std <= 0.0:
-            raise RuntimeError(f"Invalid subject embedding standard deviation: {std}")
-        return float(std)
+    # Compute unbiased sample std after hooks have been removed
+    if count < 2:
+        raise RuntimeError("Insufficient subject embedding elements to compute standard deviation")
+    mean = sum_x / count
+    variance = max(0.0, (sum_x2 - count * mean * mean) / (count - 1))
+    std = math.sqrt(variance)
+    if not math.isfinite(std) or std <= 0.0:
+        raise RuntimeError(f"Invalid subject embedding standard deviation: {std}")
+    return float(std)
 
 
 def resolve_noise_std(
@@ -94,6 +99,7 @@ def resolve_noise_std(
     if settings.noise_mode == "embedding_weight":
         sigma = embedding_std(handler, modules)
         return float(settings.noise_multiplier * sigma), float(sigma)
+    # Default paper mode: empirical std over subject token activations scaled by multiplier (3 * sigma)
     sigma = collect_subject_embedding_std(handler, modules, subjects[: settings.noise_std_num_subjects])
     return float(settings.noise_multiplier * sigma), float(sigma)
 

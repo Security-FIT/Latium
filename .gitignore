@@ -217,6 +217,8 @@ success.txt
 *.npz
 *.csv
 *.json
+!src/workshop/static/en.json
+!src/workshop/static/output-en.json
 !finetuned_qwen3_8b_fleet.json
 
 # Refactor-only scratch notes

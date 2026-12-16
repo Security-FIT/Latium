@@ -47,10 +47,12 @@ def render_metric_cards(rows, headers, title):
         return _empty_results(title)
     cards = []
     for row in rows:
-        fields = ''.join('<div><dt>' + html.escape(label) + '</dt><dd class="result-text">'
-                         + _result_text(value) + '</dd></div>' for label, value in zip(headers[1:], row[1:]))
+        fields = []
+        for label, value in zip(headers[1:], row[1:]):
+            css = "translated-value" if label == "Výsledek" or isinstance(value, bool) else "result-text"
+            fields.append(f'<div><dt>{html.escape(label)}</dt><dd class="{css}">{_result_text(value)}</dd></div>')
         cards.append('<article class="metric-card"><h4>' + html.escape(headers[0]) + ': '
-                     + _result_text(row[0]) + '</h4><dl>' + fields + '</dl></article>')
+                     + _result_text(row[0]) + '</h4><dl>' + ''.join(fields) + '</dl></article>')
     return ('<section class="workshop-results"><h3>' + html.escape(title)
             + '</h3><div class="metric-cards">' + ''.join(cards) + '</div></section>')
 
@@ -86,7 +88,7 @@ def render_result_rows(key, rows):
     if key == "multihop_rows":
         return render_multihop(rows)
     if key in {"prepared_history", "custom_history"}:
-        return render_metric_cards(rows, ["Pokus", "Entita", "Původně", "Nově", "Výsledek", "Čas (s)", "Špička GPU (GB)"],
+        return render_metric_cards(rows, ["Pokus", "Entita", "Původně", "Nově", "Výsledek", "Čas (s)", "Špička GPU (GB)", "Iterace", "Šablony"],
                                    "Historie editací")
     if key == "trace_rows":
         return render_metric_cards(rows, ["Střed vrstvy", "Začátek okna", "Konec okna (mimo)", "Čistá pravděpodobnost",

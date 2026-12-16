@@ -65,10 +65,7 @@ class WorkshopActions:
                 lambda fraction, **kw: progress(.1 + .75 * fraction, **kw))
             after = self.read_answers(specs, lambda fraction, **kw: progress(.85 + .15 * fraction, **kw))
             if previous_key != self.session._active_key:
-                for previous in self.session.history:
-                    previous[4] = "Nahrazena"
-                self.session.history.append([len(self.session.history) + 1, fact[1], fact[3].strip(), fact[2].strip(),
-                    "Aktivní", round(result.seconds, 1), round(result.peak_gb, 2)])
+                self.session.record_edit(fact, result)
         rows = [[category, item, before[item], after[item], "Ano" if before[item] != after[item] else "Ne"]
                 for category, item in specs]
         summary = (f"### Výsledek editace\n\n**{compact(fact[1])}**: {compact(fact[3].strip())} → **{compact(fact[2].strip())}**\n\n"

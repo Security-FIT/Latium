@@ -143,6 +143,8 @@ def test_workshop_presented_answers_cache_history_and_reset(runtime):
 
     runtime["api"].apply_rome_edit.side_effect = edit
     args = ("The Eiffel Tower", "The Eiffel Tower is in", "Rome", "Paris", "variant", "check")
+    session.handler.cfg.model.epochs = 5
+    session.handler.cfg.model.v_N = 8
     inspection = actions.inspect(*args)
     assert "Paris" in inspection[0] and "Log-skóre" not in inspection[0]
     assert all(call.kwargs == {"max_new_tokens": 40, "raw": True}
@@ -155,6 +157,10 @@ def test_workshop_presented_answers_cache_history_and_reset(runtime):
     assert runtime["api"].apply_rome_edit.call_count == 1
     assert "Rome" in result[0] and "skóre" not in result[0]
     runtime["probing"].score_target.assert_not_called()
+    session.handler.cfg.model.epochs = 15
+    history = actions.edit(*args)[2]
+    assert [row[-2:] for row in history] == [[5, 8], [15, 8]]
+    assert runtime["api"].apply_rome_edit.call_count == 2
     assert actions.reset()[1:3] == ([], [])
     assert session.handler.weight.item() == 1
     assert session.history == []

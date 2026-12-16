@@ -88,6 +88,17 @@ class ModelSession:
                 self._restore_base()
                 raise
 
+    def record_edit(self, fact, result):
+        """Keep the settings used for each run even after the controls change."""
+        config = self.handler.cfg.model
+        for previous in self.history:
+            previous[4] = "Nahrazena"
+        self.history.append([
+            len(self.history) + 1, fact[1], fact[3].strip(), fact[2].strip(), "Aktivní",
+            round(result.seconds, 1), round(result.peak_gb, 2),
+            getattr(config, "epochs", None), getattr(config, "v_N", None),
+        ])
+
     def fact_key(self, fact):
         config = self.handler.cfg.model
         budget = tuple(repr(getattr(config, key, None)) for key in (

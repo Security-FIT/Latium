@@ -5,8 +5,13 @@
 .model-status.warn {background: #fff3f5; border-color: #e4002b; color: #8e001c}
 .workshop-summary, .workshop-summary .prose, .workshop-state, .workshop-state .prose {
   height: auto !important; max-height: none !important; overflow: visible !important}
-#workshop-operation-status {position: sticky; top: 6px; z-index: 30; background: #fff;
+#workshop-operation-status {background: #fff; overflow-wrap: anywhere;
   height: auto !important; max-height: none !important; overflow: visible !important}
+/* Only pin live progress where there is room above the lesson. */
+@media (min-width: 1024px) and (min-height: 700px) {
+  #workshop-operation-status:has(.operation-progress, .model-status.busy) {
+    position: sticky; top: 6px; z-index: 30}
+}
 .operation-progress {border: 1px solid #00a9e0; border-radius: 10px; padding: 10px 14px;
   background: #effbfe; color: #00445a; overflow: visible; white-space: normal; line-height: 1.4}
 .operation-progress strong, .operation-progress span {display: block; overflow-wrap: break-word}
@@ -14,11 +19,15 @@
 .operation-progress progress {display: block; width: 100%; height: 9px; accent-color: #00a9e0; margin-top: 7px}
 .status-dot {width: 9px; height: 9px; border-radius: 50%; background: #00a9e0}
 .model-status.warn .status-dot {background: #e4002b}
-.gradio-container .tab-nav {border-bottom-color: #9bdcf0 !important; flex-wrap: wrap}
-.gradio-container .tab-nav button {color: #00445a !important; background: #fff !important}
-.gradio-container .tab-nav button.selected,
-.gradio-container .tab-nav button[aria-selected="true"] {
+.gradio-container [role="tablist"] {border-bottom-color: #9bdcf0 !important; flex-wrap: wrap; height: auto}
+.gradio-container [role="tablist"] button {
+  white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 32px; padding: 6px 12px;
+  color: #00445a !important; background: #fff !important}
+.gradio-container [role="tablist"] button.selected,
+.gradio-container [role="tablist"] button[aria-selected="true"] {
   color: #00445a !important; background: #eaf8fc !important; border-color: #00a9e0 !important}
+.gradio-container button.label-wrap {align-items: center; gap: 8px; text-align: left; overflow-wrap: anywhere}
+.gradio-container button.label-wrap .icon {flex: none; align-self: center}
 .gradio-container .source-panel {border-color: #9bdcf0 !important}
 .gradio-container .source-panel .label-wrap {color: #00445a !important}
 /* Preserve compact cards without compressing plots or results on small displays. */
@@ -49,13 +58,19 @@
 .trace-fact-card {padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background-color: #fff !important}
 .trace-fact-card:has(input:checked) {background-color: #eaf8fc !important; border-color: #0088ad !important}
 .trace-fact-card .trace-fact-card {padding: 0; border: 0 !important; background-color: transparent !important}
-.trace-fact-card .block, .trace-fact-card .prose, #trace-facts label {background-color: transparent !important}
+/* Gradio gives both nested group surfaces a dark fill even with light labels. */
+#trace-facts .trace-fact-card :is(.styler, .form, .block, .prose, label) {
+  background: transparent !important; color: #1e293b !important}
+#trace-facts .trace-fact-card :is(.label-text, p, strong) {color: #1e293b !important}
+#workshop-english {align-self: flex-end; background: #fff !important; border: 1px solid #9bdcf0; border-radius: 10px}
+#workshop-english label {cursor: pointer}
 .trace-fact-card .prose {overflow-wrap: anywhere}
 .trace-fact-card .prose p {margin: 3px 0}
 #trace-operation-status {scroll-margin-top: 130px; min-height: 0}
 #trace-operation-status:empty {display: none}
 
 /* Result text is read-only prose, never forced into a fixed-width spreadsheet. */
+.workshop-state, .workshop-summary, .workshop-results {overflow-wrap: anywhere}
 .workshop-results {width: 100%; min-width: 0; color: #1e293b; margin: 12px 0}
 .workshop-results h3 {font-size: 1.05rem; margin: 0 0 10px}
 .workshop-results h4 {font-size: .97rem; margin: 0 0 8px}
@@ -93,6 +108,11 @@
 .target-metric dl {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px}
 .workshop-results .sr-only {position: absolute; width: 1px; height: 1px; padding: 0;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap}
+/* Gradio scopes nested media rules inside .contain, below the page padding. */
+.gradio-container > .main {padding-inline: clamp(12px, 10vw - 24px, 32px) !important}
+@media (max-width: 480px) {
+  .metric-card dl > div, .target-metric dl {grid-template-columns: minmax(0, 1fr); gap: 2px}
+}
 @media (max-width: 760px) {
   .comparison-results colgroup, .comparison-results thead {display: none}
   .comparison-results, .comparison-results tbody, .comparison-results tr,
@@ -102,6 +122,8 @@
   .comparison-results td {border-top: 1px solid #d9ebf0}
   .comparison-results td::before {content: attr(data-label); display: block; font-size: .82rem;
     color: #00445a; font-weight: 800; margin-bottom: 5px}
+  .column:has(#workshop-english input:checked) .comparison-results td:nth-of-type(1)::before {content: "Before editing"}
+  .column:has(#workshop-english input:checked) .comparison-results td:nth-of-type(2)::before {content: "After editing"}
   .answer-pair, .target-metrics {grid-template-columns: minmax(0, 1fr)}
 }
 

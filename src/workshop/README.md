@@ -8,6 +8,10 @@ přímo z tohoto repozitáře.
 Notebook obsahuje dvě spouštěcí buňky a pokyny ke spuštění;
 ROME, načítání Qwenu, Gradio, causal tracing a GRAM jsou zde v Latium.
 
+[Tříhodinová verze](../../workshop/long-notebook.ipynb) používá `extended=True`.
+Začíná připravenou editací, pokračuje vícekrokovými otázkami, trasováním,
+experimentem ve dvojicích a GRAM. Číslování níže platí pro krátkou verzi.
+
 ## Pro účastníky
 
 **Lokální implementaci ani nastavení checkoutu neupravujte.** Kód a větev jsou

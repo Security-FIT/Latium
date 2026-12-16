@@ -21,6 +21,10 @@ An existing local checkout can be selected without switching or resetting it.
 Private Drive authentication is an optional first-cell action
 (`AUTHENTICATE_DRIVE`), not an interactive OAuth request from a Gradio worker.
 
+The [three-hour notebook](../workshop/long-notebook.ipynb) passes `extended=True` to the same launcher.
+It starts with the prepared edit, then multihop, tracing, the pair experiment and GRAM.
+Tab numbers below refer to the original short notebook.
+
 ## Patch provenance and changes
 
 The source is the provided `latium-rome-t4.patch` (two patches, starting at

@@ -411,7 +411,7 @@ class MultiHopActions:
         def validate_active():
             active = scenario_for_fact(self.session.active_fact)
             if not fixed and self.session.active_edit and active != scenario_key:
-                raise ValueError("Aktivní editace nepatří tomuto scénáři. Vyberte odpovídající scénář nebo připravte fakt v záložce 2.")
+                raise ValueError("Aktivní editace nepatří tomuto scénáři. Vyberte odpovídající scénář nebo použijte záložku s připraveným editem.")
         with self.session.transaction(validate=validate_active):
             previous_key = self.session._active_key
             if scenario.paper_hop:
@@ -451,10 +451,7 @@ class MultiHopActions:
                 result, reused = self.session.install(fact, apply_rome_edit, lambda f, **kw: progress(.2 + .6 * f, **kw))
             after, after_chain = self._measure(scenario, lambda f, **kw: progress(.8 + .2 * f, **kw))
             if previous_key != self.session._active_key:
-                for previous in self.session.history:
-                    previous[4] = "Nahrazena"
-                self.session.history.append([len(self.session.history) + 1, fact[1], fact[3].strip(), fact[2].strip(),
-                                             "Aktivní", round(result.seconds, 1), round(result.peak_gb, 2)])
+                self.session.record_edit(fact, result)
         direct = scenario.probes[0]
         implicit = scenario.probes[scenario.implicit_index]
         rows = [[probe.category, probe.question, probe.before, probe.after, old, new]

@@ -133,3 +133,51 @@ def test_diagnostic_events_stream_from_shared_session(ui_runtime, monkeypatch):
         assert "Hotovo" in frames[-1][-1] and frames[-1][2]["visible"]
     finally:
         demo.close()
+
+
+@pytest.mark.parametrize("extended", [False, True])
+def test_workshop_variants_keep_their_own_lesson_order_and_controls(ui_runtime, extended):
+    ui, runtime = ui_runtime
+    demo, _, _ = ui.build_workshop_ui(runtime["session"].handler, extended=extended)
+    try:
+        items = demo.config["components"]
+        tabs = [item for item in items if item["type"] == "tabitem"]
+        expected = ["připravený edit", "vícekrokové otázky", "Kauzální trasování"]
+        if not extended:
+            expected.insert(0, expected.pop())
+        for tab, topic in zip(tabs[:3], expected, strict=True):
+            assert topic in tab["props"]["label"]
+        labels = [item["props"].get("label") or "" for item in items]
+        assert any(label.startswith("Zápis dvojice") for label in labels) == extended
+        assert any("15–35 min" in str(item["props"].get("value")) for item in items) == extended
+        for name in ("ROME iterace", "Režim ukázky"):
+            control, = [item for item in items if item["props"].get("label") == name]
+            assert (tabs[3]["id"] in ancestors(demo.config["layout"], control["id"])) == extended
+    finally:
+        demo.close()
+
+
+@pytest.mark.parametrize("extended", [False, True])
+def test_language_switch_preserves_inputs_and_template_keys(ui_runtime, extended):
+    ui, runtime = ui_runtime
+    demo, _, css = ui.build_workshop_ui(runtime["session"].handler, extended=extended)
+    try:
+        switch = next(block for block in demo.blocks.values() if block.elem_id == "workshop-english")
+        assert switch.value is False
+        event = next(fn for fn in demo.fns.values() if fn.inputs == [switch] and fn.fn)
+        en = dict(zip(event.outputs, event.fn(True), strict=True))
+        cs = dict(zip(event.outputs, event.fn(False), strict=True))
+        assert any(props.get("label") == "Eiffel Tower · Paris" for props in en.values())
+        assert any("**Target answer:** William Shakespeare" in props.get("value", "") for props in en.values())
+        assert any(props.get("value") == "Prepare model" for props in en.values())
+        assert any("90–110 min" in props.get("value", "") for props in en.values()) == extended
+        for block, props in en.items():
+            if isinstance(block, (ui.gr.Textbox, ui.gr.Checkbox, ui.gr.Dropdown, ui.gr.Slider, ui.gr.Chatbot)):
+                assert "value" not in props
+            if "choices" in props:
+                assert [key for _, key in props["choices"]] == [key for _, key in cs[block]["choices"]]
+            if "label" in props:
+                assert cs[block]["label"] == block.label
+        assert "#trace-facts .trace-fact-card" in css
+    finally:
+        demo.close()

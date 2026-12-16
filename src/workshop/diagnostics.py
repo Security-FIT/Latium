@@ -381,7 +381,7 @@ class DiagnosticActions:
             for case, profile in zip(measured_cases, ordered):
                 peak = max(profile, key=lambda row: row[6])[0]
                 summary += f"| {case[0]} | {case[2]} | L{peak} |\n"
-            summary += "\nVýběr faktů nemění připravenou editaci ani scénář v záložce 3. Stejný fakt používá stejný šum i v různě velkých výběrech."
+            summary += "\nVýběr faktů nemění připravenou editaci ani scénář vícekrokových otázek. Stejný fakt používá stejný šum i v různě velkých výběrech."
             if signal <= 1e-5:
                 summary += "\n\nSignál je slabý; z tohoto měření nelze spolehlivě vybrat vrstvu. Zkontrolujte původní odpovědi."
             if failures:

@@ -1,11 +1,11 @@
-"""Small public entrypoint used by clean-notebook.ipynb."""
+"""Small public entrypoint for both workshop notebooks."""
 
 from pathlib import Path
 
 _demo = None
 
 
-def launch_workshop(*, work_dir=None, share=None, seed=42, covariance_drive_url=None):
+def launch_workshop(*, work_dir=None, share=None, seed=42, covariance_drive_url=None, extended=False):
     """Render before model loading; preserve any active edit when reopening UI."""
     global _demo
     from src.workshop.launch import launch_ui
@@ -20,6 +20,6 @@ def launch_workshop(*, work_dir=None, share=None, seed=42, covariance_drive_url=
         _demo.close()
     environment = Environment(Path(work_dir).expanduser().resolve()) if work_dir else Environment.discover()
     environment.work_dir.mkdir(parents=True, exist_ok=True)
-    _demo, theme, css = build_workshop_ui(handler, environment=environment, seed=seed, covariance_drive_url=source)
+    _demo, theme, css = build_workshop_ui(handler, environment=environment, seed=seed, covariance_drive_url=source, extended=extended)
     launch_ui(_demo, theme, css, share=share)
     return _demo

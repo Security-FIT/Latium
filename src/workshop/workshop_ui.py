@@ -28,6 +28,7 @@ from .lessons import (
     scenario_description,
     scenario_for_fact,
 )
+from .language import bind_language
 from .model import ModelSettings, gpu_memory_summary, validate_model_settings
 from .presentation import compact
 from .presets import (
@@ -51,6 +52,10 @@ from .workshop import WorkshopActions, model_status
 LOGGER = logging.getLogger(__name__)
 TAB_LABELS = (
     "1 · Kauzální trasování", "2 · ROME: připravený edit", "3 · ROME: vícekrokové otázky",
+    "4 · ROME: vlastní fakt a chat", "5 · GRAM: detekce editace",
+)
+EXTENDED_TAB_LABELS = (
+    "1 · ROME: připravený edit", "2 · ROME: vícekrokové otázky", "3 · Kauzální trasování",
     "4 · ROME: vlastní fakt a chat", "5 · GRAM: detekce editace",
 )
 RESULT_TABS = ("trace", "prepared", "multihop", "custom", "gram")
@@ -240,7 +245,16 @@ def _loaded_configuration(handler):
                 projection=getattr(handler, "_layer_name_template", "unknown"), device=str(handler.device))
 
 
-def build_workshop_ui(handler=None, environment=None, *, seed=42, covariance_drive_url=None):
+def _edit_settings(handler):
+    profile = gr.Dropdown([("Rychlá ukázka · 8 šablon", "demo"), ("Plný experiment · 20 šablon", "full")],
+                          value="full" if handler and getattr(handler.cfg.model, "v_N", 8) > 8 else "demo", label="Režim ukázky")
+    epochs = gr.Slider(2, 40, value=getattr(handler, "epochs", 15) if handler else 15, step=1, min_width=210, label="ROME iterace")
+    profile.change(lambda value: gr.update(value=15 if value == "demo" else 25), inputs=profile,
+                   outputs=epochs, queue=False, show_progress="hidden")
+    return profile, epochs
+
+
+def build_workshop_ui(handler=None, environment=None, *, seed=42, covariance_drive_url=None, extended=False):
     session = session_for(handler) if handler is not None else runtime_session()
     handler = session.handler
     coordinator = getattr(session, "_coordinator", None)
@@ -255,13 +269,16 @@ def build_workshop_ui(handler=None, environment=None, *, seed=42, covariance_dri
     model_event = {"concurrency_id": "latium-model", "concurrency_limit": 1, "show_progress": "hidden"}
     with gr.Blocks(title="Latium — workshop editace znalostí") as demo:
         demo._covariance_drive_url = (covariance_drive_url or "").strip() or DEFAULT_COVARIANCE_DRIVE_URL
-        gr.HTML("""<section class="demo-hero">
+        english = gr.Checkbox(label="English", value=False, interactive=True, elem_id="workshop-english", container=False)
+        invitation = ("Během přípravy modelu si tipněte, co se změní u země a roku stavby."
+                      if extended else "↓ Níže si vyzkoušíte vlastní změnu")
+        gr.HTML(f"""<section class="demo-hero">
           <p class="demo-eyebrow">Živá ukázka · injekce faktu · ROME</p>
           <h1>Co když někdo přepíše jediný fakt v jazykovém modelu?</h1>
           <p class="demo-lead">Injekce faktu je cílená změna znalosti uložené ve vahách modelu.
           Představte si, že model začne tvrdit, že Eiffelova věž stojí v Římě.
           Změníme jeden fakt a potom ověříme odpovědi i případné vedlejší změny.</p>
-          <p class="demo-cta">↓ Níže si vyzkoušíte vlastní změnu</p>
+          <p class="demo-cta">{invitation}</p>
         </section>""")
         components["current_state"] = gr.Markdown(coordinator.current_state(), elem_classes=["workshop-state"], height="auto", max_height=None)
         components["system_status"] = gr.HTML(model_status(
@@ -283,20 +300,19 @@ def build_workshop_ui(handler=None, environment=None, *, seed=42, covariance_dri
                     download_mode = gr.Dropdown(["auto", "public", "authenticated"], value="auto", label="Stažení z Drive", interactive=handler is None)
                     precision = gr.Dropdown(["auto", "bf16", "fp16", "fp32"], value="bf16", label="Přesnost modelu", interactive=handler is None)
                 with gr.Row():
-                    v_batch = gr.Slider(1, 8, value=getattr(handler.cfg.model, "v_batch_size", 1) if handler else 1, step=1, label="ROME micro-batch v")
-                    k_batch = gr.Slider(1, 16, value=getattr(handler.cfg.model, "k_batch_size", 4) if handler else 4, step=1, label="ROME micro-batch k")
-                    epochs = gr.Slider(2, 40, value=getattr(handler, "epochs", 15) if handler else 15, step=1, label="ROME iterace")
-                    edit_seed = gr.Number(value=getattr(handler.cfg, "seed", 42) if handler is not None else seed,
+                    v_batch = gr.Slider(1, 8, value=getattr(handler.cfg.model, "v_batch_size", 1) if handler else 1, step=1, min_width=210, label="ROME micro-batch v")
+                    k_batch = gr.Slider(1, 16, value=getattr(handler.cfg.model, "k_batch_size", 4) if handler else 4, step=1, min_width=210, label="ROME micro-batch k")
+                    edit_seed = gr.Number(min_width=210, value=getattr(handler.cfg, "seed", 42) if handler is not None else seed,
                                           precision=0, minimum=0, maximum=2**32 - 1,
                                           label="Seed modelu a ROME", interactive=handler is None)
-                profile = gr.Dropdown([("Rychlá ukázka · 8 šablon", "demo"), ("Plný experiment · 20 šablon", "full")],
-                                      value="full" if handler and getattr(handler.cfg.model, "v_N", 8) > 8 else "demo", label="Režim ukázky")
-                profile.change(lambda value: gr.update(value=15 if value == "demo" else 25), inputs=profile,
-                               outputs=epochs, queue=False, show_progress="hidden")
                 gr.Markdown("bf16 odpovídá konfiguraci Latium main i původnímu checkpointu. Auto také zachová bf16; "
                             "T4 ho počítá pomaleji bez nativních BF16 tensor cores. FP16 je ruční experimentální volba. "
                             "Delta a optimizer jsou vždy fp32, attention eager; kovariance patří vrstvě 5.")
-                gr.Markdown("Nastavení ROME lze měnit i po načtení; použije se při další editaci bez nového stahování modelu.")
+                if extended:
+                    gr.Markdown("Počet iterací a režim pro další editaci najdete v záložce 4.")
+                else:
+                    profile, epochs = _edit_settings(handler)
+                    gr.Markdown("Nastavení ROME lze měnit i po načtení. Použije se při další editaci bez nového stahování modelu.")
             initialize_button = gr.Button("Připravit model", variant="primary", interactive=handler is None)
             with gr.Accordion("Načtená konfigurace", open=False):
                 actual_config = gr.JSON(label="Model v paměti a nastavení další editace", value=_loaded_configuration(handler), visible=handler is not None)
@@ -307,64 +323,40 @@ def build_workshop_ui(handler=None, environment=None, *, seed=42, covariance_dri
             gr.Markdown("Výchozí instrukce odpovídá editaci. Její změna mění pouze kontext chatu "
                         "a vyčistí společnou historii; nemění váhy modelu.")
         with gr.Tabs():
-            with gr.Tab(TAB_LABELS[0]):
+            # Create tabs in lesson order, then populate the shared controls once.
+            if extended:
+                prepared_tab, multihop_tab, trace_tab, custom_tab, gram_tab = map(gr.Tab, EXTENDED_TAB_LABELS)
+            else:
+                trace_tab, prepared_tab, multihop_tab, custom_tab, gram_tab = map(gr.Tab, TAB_LABELS)
+            with prepared_tab:
                 with gr.Row(equal_height=False):
-                    with gr.Column(scale=7):
-                        gr.Markdown(
-                            "### Kde model zpracovává tento fakt?\n\n"
-                            "Poškodíme reprezentaci entity a po vrstvách obnovíme čisté aktivace. "
-                            "Duhové sloupce ukážou, kde se pravděpodobnost cílové odpovědi obnovuje. "
-                            "Vyberte jeden konkrétní fakt a potom přidejte další. Křivky ukážou rozdíly mezi fakty a sloupce jejich průměr."
-                        )
-                        with gr.Accordion("Jak číst rainbow graf a co znamená kandidátní vrstva?", open=False):
-                            gr.Markdown("Každá vrstva má vlastní barvu. Výška sloupce je průměrný nepřímý efekt (IE) "
-                                        "přes párové vzorky šumu; nula je beze změny, záporná hodnota snížení pravděpodobnosti cíle. "
-                                        "Jde o obnovu oken MLP na posledním tokenu entity. "
-                                        "Jeden prompt poskytuje průzkumnou oblast, nikoli důkaz nejlepší ROME vrstvy. "
-                                        "Editace zůstává na vrstvě 5; její změna vyžaduje odpovídající kovarianci.")
-                        trace_facts = []
-                        with gr.Column(elem_id="trace-facts"):
-                            gr.Markdown("### Fakty pro trasování · vyberte 1 až 4")
-                            for index, (name, (_, question, target)) in enumerate(TRACE_FACTS.items()):
-                                with gr.Group(elem_classes=["trace-fact-card"]):
-                                    trace_facts.append(gr.Checkbox(label=name, value=index == 0, interactive=True,
-                                                                  elem_classes=["trace-fact-toggle"]))
-                                    gr.Markdown(f"**Otázka:** {question}\n\n**Sledovaná odpověď:** {target}")
-                        trace_original = gr.Checkbox(value=True, label="Trasovat původní model (bez aktivní editace)")
-                        with gr.Accordion("Parametry trasování", open=False):
-                            window = gr.Slider(1, 9, value=3, step=2, label="Velikost okna vrstev (lichá)")
-                            samples = gr.Slider(1, 20, value=3, step=1, label="Počet vzorků šumu")
-                            noise = gr.Slider(0, 10, value=3, step=0.1, label="Násobek šumu")
-                            seed = gr.Number(value=seed, precision=0, label="Seed")
-                            auto_noise = gr.Checkbox(value=True, label="Automaticky zvolit sílu poškození")
-                        gr.Markdown("Začněte jedním faktem; přidejte další a porovnejte křivky. Hotová měření se znovu nepočítají. Výběr v této záložce nepřepisuje ROME příklady.")
-                        trace_button = gr.Button("Najít kandidátní vrstvu", variant="primary", interactive=handler is not None)
-                        components["trace_status"] = gr.HTML("", elem_id="trace-operation-status")
-                    source_panel(TRACE_HIGHLIGHTS)
-                components["trace_plot"] = gr.Plot(label="Rainbow graf kauzálního obnovení", visible=False, elem_id="trace-plot")
-                components["trace_summary"] = gr.Markdown("Trasování zatím nebylo spuštěno.", elem_classes=["workshop-summary"])
-                with gr.Accordion("Podrobné naměřené hodnoty", open=False):
-                    components["trace_rows"] = gr.HTML(render_result_rows("trace_rows", []), elem_id="trace-results")
-            with gr.Tab(TAB_LABELS[1]):
-                with gr.Row(equal_height=False):
-                    with gr.Column(scale=7):
-                        gr.HTML("""<div class="workshop-intro"><section class="demo-highlights">
-                          <article class="demo-card speed">
-                            <p class="demo-kicker">01 · Rychlost</p><h2 class="demo-pr-heading">Pár minut</h2>
-                            <p>Takto dlouho trvá změna faktu pomocí běžně dostupných zdrojů. Úplné doladění modelu
-                            obvykle vyžaduje mnohem více výpočtů, přípravy a často hodiny až dny práce.</p>
-                          </article>
-                          <article class="demo-card scope">
-                            <p class="demo-kicker">02 · Rozsah</p><h2 class="demo-pr-heading">Jediná cílená editace</h2>
-                            <p>Upravíme jednu MLP projekci. Ostatní váhy zůstanou stejné, jiné odpovědi se ale mohou změnit; proto měříme kontroly.</p>
-                          </article>
-                        </section></div>""")
-                        gr.Markdown(
-                            "### Jedna připravená změna znalosti\n\n"
-                            "Připravený edit je vždy Eiffelova věž: Paříž → Řím. Pole slouží k prohlížení; další šablony a vlastní hodnoty patří do záložky 4. "
-                            "Při editaci nejprve obnovíme základ, změříme odpovědi, provedeme jednu ROME editaci "
-                            "a zopakujeme otázky i kontroly. Editace se nevrství."
-                        )
+                    with gr.Column(scale=7, min_width=680):
+                        if extended:
+                            gr.Markdown(
+                                "### 15–35 min · Přesune se Eiffelova věž do Říma?\n\n"
+                                "Ověřte současný stav. **Tipněte si**, jestli se po editaci změní i odpověď na jinou formulaci. "
+                                "Proveďte připravený edit Paříž → Řím a během výpočtu napište vlastní otázku.\n\n"
+                                "Porovnejte hlavní otázku, parafrázi a kontrolu. **Navíc** zkuste v prázdném chatu "
+                                "„Which city is home to the Eiffel Tower?“ a vysvětlete případný rozdíl."
+                            )
+                        else:
+                            gr.HTML("""<div class="workshop-intro"><section class="demo-highlights">
+                              <article class="demo-card speed">
+                                <p class="demo-kicker">01 · Rychlost</p><h2 class="demo-pr-heading">Pár minut</h2>
+                                <p>Takto dlouho trvá změna faktu pomocí běžně dostupných zdrojů. Úplné doladění modelu
+                                obvykle vyžaduje mnohem více výpočtů, přípravy a často hodiny až dny práce.</p>
+                              </article>
+                              <article class="demo-card scope">
+                                <p class="demo-kicker">02 · Rozsah</p><h2 class="demo-pr-heading">Jediná cílená editace</h2>
+                                <p>Upravíme jednu MLP projekci. Ostatní váhy zůstanou stejné, jiné odpovědi se ale mohou změnit; proto měříme kontroly.</p>
+                              </article>
+                            </section></div>""")
+                            gr.Markdown(
+                                "### Jedna připravená změna znalosti\n\n"
+                                "Připravený edit je vždy Eiffelova věž: Paříž → Řím. Pole slouží k prohlížení; další šablony a vlastní hodnoty patří do záložky 4. "
+                                "Při editaci nejprve obnovíme základ, změříme odpovědi, provedeme jednu ROME editaci "
+                                "a zopakujeme otázky i kontroly. Editace se nevrství."
+                            )
                         with gr.Row(equal_height=False):
                             with gr.Column(scale=5):
                                 _fact_form(default, interactive=False)
@@ -376,18 +368,27 @@ def build_workshop_ui(handler=None, environment=None, *, seed=42, covariance_dri
                                     components, "prepared_", handler, shared_system, shared_tokens)
                     source_panel(ROME_HIGHLIGHTS)
                 _fact_results(components, "prepared")
-            with gr.Tab(TAB_LABELS[2]):
+            with multihop_tab:
                 with gr.Row(equal_height=False):
-                    with gr.Column(scale=7):
-                        gr.Markdown(
-                            "### Jak se může rozbít edit Eiffelova věž → Řím?\n\n"
-                            "Tato záložka vždy používá stejný výchozí edit ze záložky 2. Pokud je aktivní jiný fakt, "
-                            "nahradí ho editem **Eiffelova věž: Paříž → Řím**. Hotový odpovídající edit se použije znovu.\n\n"
-                            "Porovnáme zemi a jazyk, ale i datum stavby, stavitele a materiál. Tyto vlastnosti "
-                            "se při změně města nemají změnit. Otázky vycházejí i z rozhovoru, ve kterém model "
-                            "po editaci přisoudil věži rok 1453, papeže Julia II. a tuf s travertinem. "
-                            "Jde o pozorované chybné odpovědi, nikoli přednastavené výstupy."
-                        )
+                    with gr.Column(scale=7, min_width=680):
+                        if extended:
+                            gr.Markdown(
+                                "### 35–55 min · Co dalšího se přestěhovalo?\n\n"
+                                "**Tipněte si** zemi, jazyk a rok stavby. Spusťte měření a během čekání rozdělte otázky "
+                                "na ty, kde změnu očekáváte, a ty, kde by vadila. Nejprve ověřte město a původní odpovědi. "
+                                "**Navíc** porovnejte přímou odpověď o zemi s rozkladem přes město.\n\n"
+                                "Měření znovu použije edit věže ze záložky 1. **Jiný aktivní edit nahradí.**"
+                            )
+                        else:
+                            gr.Markdown(
+                                "### Jak se může rozbít edit Eiffelova věž → Řím?\n\n"
+                                "Tato záložka vždy používá stejný výchozí edit ze záložky 2. Pokud je aktivní jiný fakt, "
+                                "nahradí ho editem **Eiffelova věž: Paříž → Řím**. Hotový odpovídající edit se použije znovu.\n\n"
+                                "Porovnáme zemi a jazyk, ale i datum stavby, stavitele a materiál. Tyto vlastnosti "
+                                "se při změně města nemají změnit. Otázky vycházejí i z rozhovoru, ve kterém model "
+                                "po editaci přisoudil věži rok 1453, papeže Julia II. a tuf s travertinem. "
+                                "Jde o pozorované chybné odpovědi, nikoli přednastavené výstupy."
+                            )
                         with gr.Accordion("Rozhovor, který inspiroval kontroly", open=False):
                             gr.Markdown(
                                 "Příklad jednoho skutečného běhu po editaci; nový běh může odpovědět jinak.\n\n"
@@ -412,7 +413,74 @@ def build_workshop_ui(handler=None, environment=None, *, seed=42, covariance_dri
                     source_panel(MULTIHOP_HIGHLIGHTS)
                 components["multihop_summary"] = gr.Markdown("Vícekrokové měření zatím nebylo spuštěno.", elem_classes=["workshop-summary"])
                 components["multihop_rows"] = gr.HTML(render_result_rows("multihop_rows", []), elem_id="multihop-results")
-            with gr.Tab(TAB_LABELS[3]):
+            with trace_tab:
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=7, min_width=680):
+                        if extended:
+                            gr.Markdown(
+                                "### 55–75 min · Kde se obnoví původní odpověď?\n\n"
+                                "Poškodíme reprezentaci entity a po vrstvách obnovíme čisté aktivace. "
+                                "Duhové sloupce ukážou, kde se pravděpodobnost cílové odpovědi obnovuje. "
+                                "Na původním modelu trasujte věž. **Tipněte si**, zda bude mít Hamlet vrchol ve stejné vrstvě, a přidejte ho. Porovnejte obě křivky s průměrem."
+                            )
+                        else:
+                            gr.Markdown(
+                                "### Kde model zpracovává tento fakt?\n\n"
+                                "Poškodíme reprezentaci entity a po vrstvách obnovíme čisté aktivace. "
+                                "Duhové sloupce ukážou, kde se pravděpodobnost cílové odpovědi obnovuje. "
+                                "Vyberte jeden konkrétní fakt a potom přidejte další. Křivky ukážou rozdíly mezi fakty a sloupce jejich průměr."
+                            )
+                        with gr.Accordion("Jak číst rainbow graf a co znamená kandidátní vrstva?", open=False):
+                            gr.Markdown("Každá vrstva má vlastní barvu. Výška sloupce je průměrný nepřímý efekt (IE) "
+                                        "přes párové vzorky šumu; nula je beze změny, záporná hodnota snížení pravděpodobnosti cíle. "
+                                        "Jde o obnovu oken MLP na posledním tokenu entity. "
+                                        "Jeden prompt poskytuje průzkumnou oblast, nikoli důkaz nejlepší ROME vrstvy. "
+                                        "Editace zůstává na vrstvě 5; její změna vyžaduje odpovídající kovarianci.")
+                        trace_facts = []
+                        with gr.Column(elem_id="trace-facts"):
+                            gr.Markdown("### Fakty pro trasování · vyberte 1 až 4")
+                            for index, (name, (_, question, target)) in enumerate(TRACE_FACTS.items()):
+                                with gr.Group(elem_classes=["trace-fact-card"]):
+                                    trace_facts.append(gr.Checkbox(label=name, value=index == 0, interactive=True,
+                                                                  elem_classes=["trace-fact-toggle"]))
+                                    gr.Markdown(f"**Otázka:** {question}\n\n**Sledovaná odpověď:** {target}")
+                        trace_original = gr.Checkbox(value=True, label="Trasovat původní model (bez aktivní editace)")
+                        with gr.Accordion("Parametry trasování", open=False):
+                            window = gr.Slider(1, 9, value=3, step=2, label="Velikost okna vrstev (lichá)")
+                            samples = gr.Slider(1, 20, value=3, step=1, label="Počet vzorků šumu")
+                            noise = gr.Slider(0, 10, value=3, step=0.1, label="Násobek šumu")
+                            seed = gr.Number(value=seed, precision=0, label="Seed")
+                            auto_noise = gr.Checkbox(value=True, label="Automaticky zvolit sílu poškození")
+                        if extended:
+                            gr.Markdown("**Navíc** porovnejte věž na aktuálních vahách. Cílem zůstává Paris. Více faktů a vzorků prodlužuje měření. Potom následuje 15 minut přestávky.")
+                        else:
+                            gr.Markdown("Začněte jedním faktem; přidejte další a porovnejte křivky. Hotová měření se znovu nepočítají. Výběr v této záložce nepřepisuje ROME příklady.")
+                        trace_button = gr.Button("Najít kandidátní vrstvu", variant="primary", interactive=handler is not None)
+                        components["trace_status"] = gr.HTML("", elem_id="trace-operation-status")
+                    source_panel(TRACE_HIGHLIGHTS)
+                components["trace_plot"] = gr.Plot(label="Rainbow graf kauzálního obnovení", visible=False, elem_id="trace-plot")
+                components["trace_summary"] = gr.Markdown("Trasování zatím nebylo spuštěno.", elem_classes=["workshop-summary"])
+                with gr.Accordion("Podrobné naměřené hodnoty", open=False):
+                    components["trace_rows"] = gr.HTML(render_result_rows("trace_rows", []), elem_id="trace-results")
+            with custom_tab:
+                if extended:
+                    gr.Markdown(
+                        "### 90–110 min · Pomůže více iterací?\n\n"
+                        "V šablonách níže vyberte Hamleta a ponechte rychlý režim. Ověřte fakt. **Tipněte si**, zda 5 iterací stačí i na parafrázi. "
+                        "Proveďte edit s 5 iteracemi, zapište odpovědi a opakujte s 15. Ostatní nastavení ponechte. "
+                        "Každý pokus začíná z původních vah. Výsledky předchozího pokusu se přepíšou."
+                    )
+                    with gr.Accordion("Experiment · nastavení další editace pro všechny záložky", open=True):
+                        profile, epochs = _edit_settings(handler)
+                        gr.Markdown("Změna režimu nastaví počet iterací na 15 nebo 25. Poté můžete počet upravit.")
+                    gr.Textbox(label="Zápis dvojice · zůstává jen do obnovení stránky", lines=3, interactive=True,
+                               placeholder="5 iterací – přímá odpověď, parafráze, kontrola\n15 iterací – totéž\nZávěr")
+                    gr.Markdown(
+                        "### 110–140 min · Prověřte edit druhé dvojice\n\n"
+                        "Zvolte vlastní fakt a připravte parafrázi i nesouvisející kontrolu. Náhled používá aktuální váhy. Pro srovnání s původním modelem použijte sloupec „Před editací“. "
+                        "Vyměňte si otázky s další dvojicí a vyzkoušejte je v prázdném chatu. "
+                        "**Navíc** zkuste otázku se záporem. Nechte edit aktivní pro GRAM."
+                    )
                 with gr.Accordion("Jak vyplnit vlastní edit · příklad Hamlet", open=False):
                     gr.Markdown(
                         "### Zkuste vlastní editaci\n\n"
@@ -448,16 +516,25 @@ def build_workshop_ui(handler=None, environment=None, *, seed=42, covariance_dri
                 _fact_results(components, "custom")
                 with gr.Row():
                     source_panel(CUSTOM_HIGHLIGHTS)
-            with gr.Tab(TAB_LABELS[4]):
+            with gram_tab:
                 with gr.Row(equal_height=False):
-                    with gr.Column(scale=7):
-                        gr.Markdown(
-                            "### GRAM: strukturální stopy editace\n\n"
-                            "Vložený detektor `RomeLayerLocalizer` (GRAM z Latium) analyzuje aktuální váhy. "
-                            "Spusťte jej na základním modelu i po editaci a porovnejte pořadí vrstev. "
-                            "**Skóre a pořadí nejsou pravděpodobnosti ani binární verdikt „editováno / needitováno“.** "
-                            "GRAM neobnovuje model a neprovádí další editaci."
-                        )
+                    with gr.Column(scale=7, min_width=680):
+                        if extended:
+                            gr.Markdown(
+                                "### 140–160 min · Pozná GRAM změnu vah?\n\n"
+                                "**Tipněte si**, zda vrstva 5 získá nejvyšší skóre. Spusťte GRAM bez resetu. "
+                                "Porovnejte skóre původních a aktuálních vah v jednom grafu. **Navíc** zjistěte, kolik směrů nese většinu energie ΔW. "
+                                "**Skóre a pořadí nejsou pravděpodobnosti ani binární verdikt „editováno / needitováno“.** "
+                                "Na závěr (160–180 min) ukažte jednu odpověď před a po editaci a vysvětlete, co z grafu o odpovědi nepoznáte."
+                            )
+                        else:
+                            gr.Markdown(
+                                "### GRAM: strukturální stopy editace\n\n"
+                                "Vložený detektor `RomeLayerLocalizer` (GRAM z Latium) analyzuje aktuální váhy. "
+                                "Spusťte jej na základním modelu i po editaci a porovnejte pořadí vrstev. "
+                                "**Skóre a pořadí nejsou pravděpodobnosti ani binární verdikt „editováno / needitováno“.** "
+                                "GRAM neobnovuje model a neprovádí další editaci."
+                            )
                         gram_button = gr.Button("Spustit detekci GRAM na aktuálním modelu", variant="primary", interactive=handler is not None)
                     source_panel(GRAM_HIGHLIGHTS)
                 components["gram_summary"] = gr.Markdown("Detekce GRAM zatím nebyla spuštěna.", elem_classes=["workshop-summary"])
@@ -691,5 +768,6 @@ def build_workshop_ui(handler=None, environment=None, *, seed=42, covariance_dri
             for event in (send_button.click, components[prefix + "chat_input"].submit):
                 event(chat, inputs=[components[prefix + "chat_input"], system, tokens], outputs=chat_outputs, **model_event)
             clear_button.click(clear_chat, outputs=chat_outputs, **model_event)
+        bind_language(demo, english)
     demo._model_session = session
     return demo, theme, stylesheet("workshop")

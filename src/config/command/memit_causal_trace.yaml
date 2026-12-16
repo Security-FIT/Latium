@@ -1,0 +1,41 @@
+# :copyright: 2025 Jakub Res
+# :license: MIT
+# :author: Matej Olexa <olexa.matej@gmail.com>
+# :author: Jakub Res <iresj@fit.vut.cz>
+
+defaults:
+  - /model_base@_global_.model: default
+  - /model@_global_.model: gpt-j-6b
+  - /dataset_facts@_global_.dataset_facts: counterfact
+  - /dataset_sm@_global_.dataset_sm: wikitext
+  - _self_
+
+name: memit-causal-trace
+
+memit_causal_trace:
+  output_dir: analysis_out/memit_causal_trace
+  fact_file: null
+  num_valid_facts: 501
+  max_dataset_examples_to_scan: 10000
+  num_noise_samples: 10
+  noise_batch_size: 10
+  noise_mode: subject_activations
+  noise_multiplier: 3.0
+  noise_fixed_std: null
+  noise_std_num_subjects: 1000
+  require_correct_clean_prediction: true
+  min_total_effect: 0.0
+  attn_sever_policy: all_mixers
+  include_full_grid: false
+  window_size: 10
+  window_alignment: paper_right
+  discovery_fraction: 0.5
+  minimum_confirmation_facts: 50
+  bootstrap_samples: 1000
+  confidence_level: 0.95
+  gap_threshold_fraction: 0.65
+  min_range_layers: 3
+  max_range_layers: 8
+  require_mlp_dominance: true
+  write_memit_profile: false
+  seed: 42

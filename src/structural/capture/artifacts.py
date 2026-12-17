@@ -67,8 +67,9 @@ def execution_config(
     model_context: Optional[Mapping[str, Any]] = None,
     case_selection: Optional[Mapping[str, Any]] = None,
     options: Optional[Mapping[str, Any]] = None,
+    method_fingerprint: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "edit_method": edit_method or "baseline",
         "seed": int(config.seed),
         "model": to_serializable(model_context or {"model_key": plan.model_key}),
@@ -82,6 +83,10 @@ def execution_config(
             "options": to_serializable(dict(options or capture_options(config))),
         },
     }
+    # Preserve identical ROME & baseline config hashes when no method fingerprint is provided.
+    if method_fingerprint is not None:
+        payload["method_fingerprint"] = to_serializable(dict(method_fingerprint))
+    return payload
 
 
 def capture_config(

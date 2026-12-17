@@ -1,0 +1,20 @@
+# :copyright: 2025 Jakub Res
+# :license: MIT
+# :author: Matej Olexa <olexa.matej@gmail.com>
+# :author: Jakub Res <iresj@fit.vut.cz>
+
+defaults:
+  - /model_base@_global_.model: default
+  - /model@_global_.model: gpt-j-6b
+  - /dataset_sm@_global_.dataset_sm: wikitext
+  - _self_
+
+name: memit-second-moment
+
+memit_second_moment:
+  cov_dir: null
+  layers: null
+  n_samples: null
+  batch_size: 8
+  max_length: 1024
+  seed: null

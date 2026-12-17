@@ -1,0 +1,5 @@
+identifier: memit
+description: "Paper-faithful Mass-Editing Memory in a Transformer (Meng et al., ICLR 2023)."
+factory: src.editing.memit:MemitEditMethod
+model_families:
+  - all

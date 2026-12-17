@@ -1,0 +1,22 @@
+# :copyright: 2025 Jakub Res
+# :license: MIT
+# :author: Matej Olexa <olexa.matej@gmail.com>
+# :author: Jakub Res <iresj@fit.vut.cz>
+
+defaults:
+  - /model_base@_global_.model: default
+  - /model@_global_.model: gpt-j-6b
+  - /dataset_facts@_global_.dataset_facts: counterfact
+  - /dataset_sm@_global_.dataset_sm: wikitext
+  - _self_
+
+name: memit-benchmark
+
+memit_benchmark:
+  output_dir: analysis_out/memit_benchmark
+  dataset: counterfact
+  batch_sizes: [1, 10, 100]
+  eval_prob_mode: null
+  eval_generation: false
+  conflict_filter_mode: runtime
+  seed: null

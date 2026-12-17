@@ -25,10 +25,13 @@ HYDRA_ALIAS_COMMANDS = (
     "batch-rome",
     "manual-rome",
     "causal-trace",
+    "memit-causal-trace",
     "causal-kuba-fix",
     "alt-trace",
     "compute-multiplier",
     "second-moment",
+    "memit-second-moment",
+    "memit-benchmark",
     "print-arch",
     "generate-prefixes",
     "download-model",
@@ -44,10 +47,13 @@ COMMAND_OVERRIDE_MAP = {
     "manual-rome": "manual_rome",
     "batch-rome": "batch_rome",
     "causal-trace": "causal_trace",
+    "memit-causal-trace": "memit_causal_trace",
     "causal-kuba-fix": "causal_kuba_fix",
     "alt-trace": "alt_trace",
     "compute-multiplier": "compute_multiplier",
     "second-moment": "second_moment",
+    "memit-second-moment": "memit_second_moment",
+    "memit-benchmark": "memit_benchmark",
     "print-arch": "print_arch",
     "generate-prefixes": "generate_prefixes",
     "download-model": "download_model",
@@ -82,6 +88,13 @@ def run_hydra(overrides: Sequence[str]) -> int:
         OmegaConf.update(
             cfg,
             "command.causal_trace._model_config_key",
+            str(model_config_key),
+            force_add=True,
+        )
+    if model_config_key and OmegaConf.select(cfg, "command.memit_causal_trace", default=None) is not None:
+        OmegaConf.update(
+            cfg,
+            "command.memit_causal_trace._model_config_key",
             str(model_config_key),
             force_add=True,
         )

@@ -45,6 +45,13 @@ def run_causal_trace(cfg: DictConfig) -> int:
     return 0
 
 
+def run_memit_causal_trace(cfg: DictConfig) -> int:
+    from src.causal_trace.path_trace import memit_causal_trace
+
+    memit_causal_trace(cfg)
+    return 0
+
+
 def run_causal_kuba_fix(cfg: DictConfig) -> int:
     from src.causal_trace.legacy_fixed import causal_trace
 
@@ -87,6 +94,39 @@ def run_second_moment(cfg: DictConfig) -> int:
     return 0
 
 
+def run_memit_second_moment(cfg: DictConfig) -> int:
+    try:
+        from src.memit.covariance import collect_and_save_memit_covariances
+    except ImportError as exc:
+        raise NotImplementedError(
+            "CORE module src/memit/covariance.py (collect_and_save_memit_covariances) is not implemented yet. "
+            "Follow Krok 3 in guide.md to implement it."
+        ) from exc
+
+    from src.handlers.rome import ModelHandler
+
+    handler = ModelHandler(cfg)
+    try:
+        saved = collect_and_save_memit_covariances(cfg, handler)
+        LOGGER.info("Saved %d MEMIT raw covariance files", len(saved))
+    finally:
+        handler.remove_hooks()
+    return 0
+
+
+def run_memit_benchmark(cfg: DictConfig) -> int:
+    try:
+        from src.evaluation.memit import run_memit_benchmark as run_bench
+    except ImportError as exc:
+        raise NotImplementedError(
+            "CORE module src/evaluation/memit.py (run_memit_benchmark) is not implemented yet. "
+            "Follow Krok 7 in guide.md to implement it."
+        ) from exc
+
+    run_bench(cfg)
+    return 0
+
+
 def run_batch_rome(cfg: DictConfig) -> int:
     from src.rome.rome import batch_evaluation
 
@@ -122,10 +162,13 @@ OPERATIONS: dict[str, Callable[[DictConfig], int]] = {
     "manual-rome": run_manual_rome,
     "print-arch": run_print_arch,
     "causal-trace": run_causal_trace,
+    "memit-causal-trace": run_memit_causal_trace,
     "causal-kuba-fix": run_causal_kuba_fix,
     "alt-trace": run_alt_trace,
     "compute-multiplier": run_compute_multiplier,
     "second-moment": run_second_moment,
+    "memit-second-moment": run_memit_second_moment,
+    "memit-benchmark": run_memit_benchmark,
     "batch-rome": run_batch_rome,
     "generate-prefixes": run_generate_prefixes,
     "download-model": run_download_model,

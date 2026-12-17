@@ -31,7 +31,7 @@ def _space_prefixed(value: Any) -> str:
 
 
 def run_edit(cfg: DictConfig) -> int:
-    from src.editing.base import restore_edit
+    from src.editing.base import check_method_prerequisites, restore_edit
     from src.editing.registry import get_edit_method
     from src.handlers.rome import ModelHandler
 
@@ -51,14 +51,23 @@ def run_edit(cfg: DictConfig) -> int:
         "paraphrase_prompts": [],
         "neighborhood_prompts": [],
     }
-    handler = ModelHandler(cfg)
     method_name = _selected_edit_method(cfg)
     method = get_edit_method(method_name)
+    # Preserve ROME's existing manual-edit auto-compute and fallback covariance discovery.
+    if method_name != "rome":
+        prereq = check_method_prerequisites(method, method_name, cfg)
+        if not prereq.ok:
+            raise RuntimeError(f"Prerequisites not met for {method_name} ({prereq.model}): {prereq.detail}")
+    handler = ModelHandler(cfg)
     outcome = None
     try:
         outcome = method.apply(handler, case)
         metrics = method.evaluate(handler, case, outcome)
         outcome.metrics.update(metrics)
+        if "efficacy_success" in metrics:
+            outcome.success = bool(metrics["efficacy_success"])
+        elif "success" in metrics:
+            outcome.success = bool(metrics["success"])
         print(
             json.dumps(
                 to_serializable(

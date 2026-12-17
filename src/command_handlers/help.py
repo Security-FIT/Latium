@@ -29,6 +29,9 @@ def print_help() -> None:
     print("  python -m src prefix-experiment prefix_experiment.model=gpt2-large")
     print("  python -m src manual-rome model=gpt2-large ...")
     print("  python -m src causal-trace model=gpt2-large command.causal_trace.num_valid_facts=100")
+    print("  python -m src memit-causal-trace model=gpt-j-6b command.memit_causal_trace.num_valid_facts=100")
+    print("  python -m src memit-second-moment model=gpt-j-6b")
+    print("  python -m src memit-benchmark model=gpt-j-6b")
     print("  python -m src causal-kuba-fix model=gpt2-large command.legacy_trace.num_valid_facts=100")
 
 

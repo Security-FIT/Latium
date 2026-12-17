@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol
 
@@ -48,6 +48,29 @@ class EditMethod(Protocol):
     ) -> dict[str, Any]:
         """Evaluate an applied edit while the edited model is still resident."""
         ...
+
+
+class BatchEditMethod(EditMethod, Protocol):
+    def apply_batch(self, handler: Any, cases: Sequence[dict[str, Any]]) -> EditOutcome:
+        """Apply one simultaneous multi-fact edit to ``cases`` (rolling back before raising)."""
+        ...
+
+    def evaluate_batch(
+        self,
+        handler: Any,
+        cases: Sequence[dict[str, Any]],
+        outcome: EditOutcome,
+    ) -> list[dict[str, Any]]:
+        """Evaluate every case in ``cases`` while the batch-edited model is still resident."""
+        ...
+
+
+def method_execution_fingerprint(method: Any, model_cfg: Any) -> Optional[dict[str, Any]]:
+    """Return optional method-specific execution fingerprint for structural cache invalidation."""
+    provider = getattr(method, "execution_fingerprint", None)
+    if callable(provider):
+        return provider(model_cfg)
+    return None
 
 
 def check_method_prerequisites(
@@ -120,10 +143,12 @@ def modified_weight_layers(
 
 
 __all__ = [
+    "BatchEditMethod",
     "EditMethod",
     "EditOutcome",
     "PrerequisiteReport",
     "check_method_prerequisites",
+    "method_execution_fingerprint",
     "modified_weight_layers",
     "restore_edit",
 ]

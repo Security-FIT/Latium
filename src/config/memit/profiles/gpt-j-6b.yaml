@@ -1,0 +1,5 @@
+# Published profile from MEMIT Appendix B.4 (GPT-J 6B, 28 layers).
+# Inherits remaining paper defaults from src/config/memit/default.yaml.
+model_name: EleutherAI/gpt-j-6B
+layer_source: published
+layers: [3, 4, 5, 6, 7, 8]

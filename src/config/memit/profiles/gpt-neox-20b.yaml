@@ -1,0 +1,12 @@
+# Published profile from MEMIT Appendix B.4 (GPT-NeoX 20B, 44 layers).
+# Notes:
+# - clamp_norm_factor=0.30 interprets the App. B.4 typo (||delta|| <= 0.30 * ||h^L||).
+# - App. B.4 mentions fp16 collection with fp32 storage; Latium accumulates outer products in >=fp32
+#   for numerical stability and stores fp32 C_raw^l.
+model_name: EleutherAI/gpt-neox-20b
+layer_source: published
+layers: [6, 7, 8, 9, 10]
+mom2_update_weight: 20000.0
+mom2_n_samples: 50000
+v_num_grad_steps: 20
+clamp_norm_factor: 0.30

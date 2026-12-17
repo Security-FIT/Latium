@@ -18,7 +18,7 @@ from typing import Any, Callable, Mapping, Optional
 import torch
 
 from src.common.io import to_serializable
-from src.editing.base import EditOutcome, modified_weight_layers, restore_edit
+from src.editing.base import EditOutcome, method_execution_fingerprint, modified_weight_layers, restore_edit
 from src.results import ArtifactWriter, RunLayout, config_hash
 from src.results.ids import capture_id, execution_id
 from src.structural.capture.artifacts import (
@@ -153,6 +153,10 @@ def run_edit_method(
     format_traceback = traceback.format_exc if traceback_formatter is None else traceback_formatter
 
     method = method_loader(edit_method_name)
+    cfg_for_fp = getattr(handler, "cfg", None)
+    if cfg_for_fp is None:
+        cfg_for_fp = {"name": model, "model_key": plan.model_key}
+    fingerprint = method_execution_fingerprint(method, cfg_for_fp)
     resolved_execution_config = execution_config(
         config,
         plan,
@@ -160,6 +164,7 @@ def run_edit_method(
         model_context=model_context,
         case_selection=case_selection,
         options=options,
+        method_fingerprint=fingerprint,
     )
     execution_artifact_id = execution_id(model, plan.plan_id, edit_method_name)
     expected_execution_hash = config_hash(resolved_execution_config)
@@ -231,6 +236,8 @@ def run_edit_method(
             outcome.metrics.update(metrics)
             if "efficacy_score" in metrics:
                 outcome.success = bool(float(metrics["efficacy_score"]) >= 1.0)
+            elif "efficacy_success" in metrics:
+                outcome.success = bool(metrics["efficacy_success"])
             modified_proj, modified_fc, modified_attention = modified_weights(
                 handler,
                 baseline_proj,

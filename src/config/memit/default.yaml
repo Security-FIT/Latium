@@ -1,0 +1,34 @@
+# Default MEMIT profile faithful to arXiv:2210.07229v2 (Section 4 & App. B.4).
+# Loaded by src/memit/config.py (never inherits ROME defaults from src/config/model_base/).
+layers: null
+strict_contiguous_layers: true
+mom2_update_weight: 15000.0
+mom2_dataset: wikitext
+mom2_n_samples: 100000
+mom2_dtype: float32
+v_num_grad_steps: 25
+v_lr: 0.5
+v_optimizer: adam                     # Implementation choice (paper states "gradient descent")
+loss_reduction: sum                   # Literal paper Eq. (16): sum of target token log-probs | opt-in: "mean"
+clamp_norm_factor: 0.75
+include_empty_prefix: true            # Implementation choice (prefix count/range/sampling are not fixed in paper)
+prefix_count: 10
+prefix_range: [2, 10]
+prefix_mode: self
+solve_dtype: float64
+solve_jitter: 0.0
+conflict_policy: drop
+duplicate_policy: dedup
+eval_prob_mode: sum                   # Literal paper App. C.2: sum of target log-probs | opt-in: "mean"
+experimental_nonlinear_mlp_block: false
+cov_dir: data/memit_second_moments
+z_cache_dir: null
+seed: 42
+
+# Opt-in ablation switches for kmeng01/memit & EasyEdit comparisons (default = pure paper):
+kl_factor: 0.0
+kl_position: subject_last
+v_weight_decay: 0.0
+early_stop_loss: null
+key_prompt_mode: subject_only
+context_averaging: uniform

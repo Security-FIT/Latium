@@ -1,8 +1,4 @@
-"""Phase (i): Target representation optimization z_i = h^L_i + delta_i (MEMIT Eq. 16 & App. B.4).
-
-Scaffolding (input prep, block-L hook, selective logit gather, gradient guards, optional ablation terms)
-is implemented below. Implement the core Eq. (16) optimization loop in ``optimize_delta`` using guide.md.
-"""
+"""Phase (i): Target representation optimization z_i = h^L_i + delta_i (MEMIT Eq. 16 & App. B.4)."""
 
 from __future__ import annotations
 
@@ -41,20 +37,51 @@ def optimize_delta(
     check_grad: Callable[[torch.Tensor], None],
     config: MemitConfig,
 ) -> tuple[torch.Tensor, float, int]:
-    """USER CORE (Krok 1 in guide.md): Optimize delta_i via MEMIT Eq. (16) and L2 ball clamping.
+    """Optimize delta_i via MEMIT Eq. (16) and L2 ball clamping (Appendix B.4)."""
+    # Always optimize delta in float32 (small Adam steps underflow in bf16).
+    delta = torch.zeros_like(h_init, dtype=torch.float32, requires_grad=True)
+    if config.v_optimizer == "adam":
+        optimizer: torch.optim.Optimizer = torch.optim.Adam([delta], lr=config.v_lr)
+    else:
+        optimizer = torch.optim.SGD([delta], lr=config.v_lr)
 
-    Args:
-        h_init: Clean block-L hidden state ``h^L_i`` of shape ``[d_model]`` (float32 on layer device).
-        forward_with_delta: Callable taking trainable ``delta`` and returning
-            ``(token_nll [P, m], extra_loss scalar)``.
-        check_grad: Validates ``delta.grad`` is present, finite, and non-zero.
-        config: Validated ``MemitConfig`` (``v_lr``, ``v_num_grad_steps``, ``v_optimizer``,
-            ``loss_reduction``, ``clamp_norm_factor``, ``early_stop_loss``).
+    max_norm = config.clamp_norm_factor * h_init.norm()
+    final_loss = float("nan")
+    steps_run = 0
 
-    Returns:
-        ``(z_cpu_fp32 [d_model], final_loss, steps_run)``.
-    """
-    raise NotImplementedError("Implement optimize_delta (MEMIT Eq. 16) following Krok 1 in guide.md.")
+    for _ in range(config.v_num_grad_steps):
+        optimizer.zero_grad()
+
+        # token_nll has shape [P, m] (P context prefixes x m target continuation tokens).
+        token_nll, extra_loss = forward_with_delta(delta)
+        # Literal Eq. (16) sums log-probs over target tokens; opt-in "mean" normalizes by length.
+        per_prompt_nll = token_nll.sum(dim=1) if config.loss_reduction == "sum" else token_nll.mean(dim=1)
+        total_loss = per_prompt_nll.mean() + extra_loss
+
+        if not torch.isfinite(total_loss):
+            raise RuntimeError(f"Non-finite loss encountered at step {steps_run}: {total_loss.item()}")
+        final_loss = float(total_loss.detach().cpu().item())
+
+        if config.early_stop_loss is not None and final_loss < config.early_stop_loss:
+            break
+
+        total_loss.backward()
+        check_grad(delta)
+        optimizer.step()
+        steps_run += 1
+
+        # Project delta onto the L2 ball of radius c * ||h^L_i|| (handle radius == 0 safely).
+        with torch.no_grad():
+            if not torch.isfinite(delta).all():
+                raise RuntimeError(f"Non-finite delta encountered at step {steps_run}")
+            if float(max_norm.item()) <= 0.0:
+                delta.zero_()
+            else:
+                scale = (max_norm / delta.norm().clamp_min(1e-12)).clamp(max=1.0)
+                delta.mul_(scale)
+
+    z = (h_init + delta.detach()).to(dtype=torch.float32, device="cpu")
+    return z, final_loss, steps_run
 
 
 def _capture_clean_h_init(

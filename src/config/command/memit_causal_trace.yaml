@@ -24,7 +24,7 @@ memit_causal_trace:
   noise_fixed_std: null
   noise_std_num_subjects: 1000
   require_correct_clean_prediction: true
-  min_total_effect: 0.0
+  min_total_effect: null
   attn_sever_policy: all_mixers
   include_full_grid: false
   window_size: 10

@@ -175,3 +175,76 @@ def test_memit_causal_trace_cli_alias_and_hydra_compose(monkeypatch) -> None:
     assert settings.noise_multiplier == 3.0
     assert settings.num_noise_samples == 10
     assert settings.window_alignment == "paper_right"
+    assert settings.min_total_effect is None
+
+
+def test_select_critical_layers_rejects_range_shorter_than_min_range_layers() -> None:
+    # Only layer 1 has positive Gap_MLP; with min_range_layers=3 it must fail before confirmation.
+    facts = [
+        {
+            "ie_full": [0.0, 0.25, 0.0, 0.0],
+            "ie_no_attn": [0.0, 0.25, 0.0, 0.0],
+            "ie_no_mlp": [0.0, 0.05, 0.0, 0.0],
+        }
+        for _ in range(120)
+    ]
+    disc_df = summarize_path_layers(facts[:60], num_layers=4, bootstrap_samples=100, confidence_level=0.95, seed=1)
+    conf_df = summarize_path_layers(facts[60:], num_layers=4, bootstrap_samples=100, confidence_level=0.95, seed=2)
+    sel = select_critical_layers(
+        disc_df,
+        conf_df,
+        facts[60:],
+        minimum_confirmation_facts=50,
+        bootstrap_samples=100,
+        confidence_level=0.95,
+        gap_threshold_fraction=0.65,
+        min_range_layers=3,
+        max_range_layers=4,
+        require_mlp_dominance=True,
+        seed=42,
+    )
+    assert sel["confirmation_passed"] is False
+    assert sel["selected_layers"] == []
+    assert sel["failure_reason"] == "insufficient_supported_range"
+
+
+def test_min_total_effect_optional_validation_and_strict_paper_mode() -> None:
+    import pytest
+    from omegaconf import OmegaConf
+
+    from src import main as src_main
+
+    with hydra.initialize_config_dir(config_dir=str(src_main.CONFIG_DIR), version_base=None):
+        base_cfg = hydra.compose(config_name="latium", overrides=["command=memit_causal_trace", "model=gpt-j-6b"])
+
+    # None and 0.0 are valid; NaN and negative thresholds must be rejected.
+    cfg_zero = OmegaConf.merge(base_cfg, {"command": {"memit_causal_trace": {"min_total_effect": 0.0}}})
+    assert MemitTraceSettings.from_config(cfg_zero, num_layers=28).min_total_effect == 0.0
+
+    cfg_nan = OmegaConf.merge(base_cfg, {"command": {"memit_causal_trace": {"min_total_effect": float("nan")}}})
+    with pytest.raises(ValueError, match="min_total_effect"):
+        MemitTraceSettings.from_config(cfg_nan, num_layers=28)
+
+    cfg_neg = OmegaConf.merge(base_cfg, {"command": {"memit_causal_trace": {"min_total_effect": -0.01}}})
+    with pytest.raises(ValueError, match="min_total_effect"):
+        MemitTraceSettings.from_config(cfg_neg, num_layers=28)
+
+    # With min_total_effect=None, tracing succeeds even when noise_std=0 (total_effect == 0.0).
+    handler = make_toy_handler()
+    mods = module_dict(handler.model)
+    res = trace_example_path_dependent(
+        handler,
+        mods,
+        embedding_module=mods["embed"],
+        block_names={l: resolve_block_output_name(handler, mods, l) for l in range(5)},
+        mlp_names={l: resolve_mlp_output_name(handler, mods, l) for l in range(5)},
+        attn_names={l: resolve_attn_output_name(handler, mods, l)[0] for l in range(5)},
+        example=TraceExample("0", "Ada Lovelace invented", "Ada Lovelace", "computing"),
+        noise_std=0.0,
+        num_noise_samples=2,
+        noise_batch_size=2,
+        require_correct_clean=True,
+        min_total_effect=None,
+        seed=7,
+    )
+    assert abs(res.record["total_effect"]) < 1e-6

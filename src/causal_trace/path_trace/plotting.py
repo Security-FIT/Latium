@@ -119,7 +119,7 @@ def plot_full_grid(
         clipped = np.where(np.isfinite(raw), np.clip(raw, 0.0, None), np.nan)
         masked = np.ma.masked_invalid(clipped)
         cmap = plt.get_cmap(cmap_name).with_extremes(bad="#e5e7eb")
-        mesh = ax.pcolor(masked, cmap=cmap, vmin=0.0, vmax=vmax)
+        mesh = ax.pcolormesh(masked, cmap=cmap, vmin=0.0, vmax=vmax)
         ax.invert_yaxis()
         ax.set_title(title, fontsize=10)
         ax.set_xlabel(xlabel, fontsize=9)

@@ -58,7 +58,7 @@ def trace_example_path_dependent(
     num_noise_samples: int,
     noise_batch_size: int,
     require_correct_clean: bool,
-    min_total_effect: float,
+    min_total_effect: float | None = None,
     seed: int,
 ) -> PathTraceResult:
     """Run clean, corrupted baseline, and 3 path-dependent branches for one fact."""
@@ -123,7 +123,7 @@ def trace_example_path_dependent(
     # Require a minimum drop before running the layer sweep.
     mean_corrupt = float(np.mean(corrupt_probs))
     total_effect = float(clean_prob - mean_corrupt)
-    if total_effect < float(min_total_effect):
+    if min_total_effect is not None and total_effect < float(min_total_effect):
         raise TraceValidationError(f"low corruption effect: {total_effect:.6f} < {min_total_effect:.6f}")
 
     # Each result table has shape [layers, noise_samples]. A row records

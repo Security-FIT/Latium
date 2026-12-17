@@ -171,6 +171,16 @@ def select_critical_layers(
                 break
             candidate = sorted([*candidate, max(neighbors, key=lambda idx: float(gaps[idx]))])
 
+    if len(candidate) < min_len:
+        return {
+            **base,
+            "discovery_layers": list(candidate),
+            "peak_gap_layer": int(peak_idx),
+            "discovery_peak_gap_mlp": peak_gap,
+            "discovery_gap_threshold": threshold,
+            "failure_reason": "insufficient_supported_range",
+        }
+
     # Confirmation phase: verify positive 95% CI over candidate R on held-out facts
     conf_full = np.asarray([r["ie_full"] for r in confirmation_facts], dtype=np.float64)
     conf_no_mlp = np.asarray([r["ie_no_mlp"] for r in confirmation_facts], dtype=np.float64)

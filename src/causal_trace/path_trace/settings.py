@@ -28,7 +28,7 @@ class MemitTraceSettings:
     noise_fixed_std: float | None
     noise_std_num_subjects: int
     require_correct_clean_prediction: bool
-    min_total_effect: float
+    min_total_effect: float | None
     attn_sever_policy: str
     include_full_grid: bool
     window_size: int
@@ -57,6 +57,7 @@ class MemitTraceSettings:
 
         raw_fact_file = getattr(sec, "fact_file", None)
         raw_fixed_std = getattr(sec, "noise_fixed_std", None)
+        raw_min_te = getattr(sec, "min_total_effect", None)
 
         # Normalize Hydra values into strongly typed fields
         settings = cls(
@@ -74,7 +75,7 @@ class MemitTraceSettings:
                 req("require_correct_clean_prediction"),
                 name="memit_causal_trace.require_correct_clean_prediction",
             ),
-            min_total_effect=float(req("min_total_effect")),
+            min_total_effect=None if raw_min_te in (None, "") else float(raw_min_te),
             attn_sever_policy=str(req("attn_sever_policy")).strip().lower(),
             include_full_grid=strict_bool(
                 req("include_full_grid"),
@@ -131,8 +132,10 @@ class MemitTraceSettings:
             or self.noise_std_num_subjects <= 0
         ):
             raise ValueError("Fact, scan, noise sample, batch, and subject counts must be positive")
-        if self.min_total_effect < 0:
-            raise ValueError("min_total_effect must be non-negative")
+        if self.min_total_effect is not None and (
+            not math.isfinite(self.min_total_effect) or self.min_total_effect < 0
+        ):
+            raise ValueError("min_total_effect must be None or a finite non-negative float")
 
         # Validate discovery/confirmation split, bootstrap settings, and critical range bounds
         if not 0 < self.discovery_fraction < 1:
